@@ -1,5 +1,5 @@
 import { useId, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { counterEdges, counterGeometry, fromInches, outsideCorners, shapeError, toInches, type CounterDimensions, type SinkDesign } from '../rectangleQuote';
+import { counterEdges, counterGeometry, fromInches, outsideCorners, shapeError, sinkError, toInches, type CounterDimensions, type SinkDesign } from '../rectangleQuote';
 
 type DimensionField = 'length' | 'depth' | 'leftReturn' | 'rightReturn' | 'leftLegWidth' | 'rightLegWidth';
 
@@ -17,7 +17,8 @@ type Props = {
   onCorner: (index: number) => void;
   onDimensionChange?: (field: DimensionField, inches: number) => void;
   onCornerRadiusChange?: (inches: number) => void;
-  onSinkChange?: (next: { width?: number; depth?: number; offset?: number }) => void;
+  onSinkChange?: (next: { width?: number; depth?: number; offset?: number; offsetY?: number }) => void;
+  onCustomVertexChange?: (index: number, point: [number, number]) => void;
 };
 
 function buildCounterPath(points: [number, number][], cornerMask: number, radiusInches: number, ox: number, oy: number, scale: number) {
@@ -67,9 +68,26 @@ type DragState =
     }
   | {
       kind: 'sink';
-      mode: 'move' | 'width' | 'depth';
+      mode: 'move';
+      startClientX: number;
+      startClientY: number;
+      startOffsetX: number;
+      startOffsetY: number;
+      startScale: number;
+    }
+  | {
+      kind: 'sink';
+      mode: 'width' | 'depth';
       startClient: number;
       startValue: number;
+      startScale: number;
+    }
+  | {
+      kind: 'vertex';
+      index: number;
+      startClientX: number;
+      startClientY: number;
+      startPoint: [number, number];
       startScale: number;
     };
 
@@ -88,6 +106,7 @@ export function CounterPlan({
   onDimensionChange,
   onCornerRadiusChange,
   onSinkChange,
+  onCustomVertexChange,
 }: Props) {
   const arrowId = `dimension-${useId().replace(/:/g, '')}`;
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -96,9 +115,10 @@ export function CounterPlan({
   const [editInches, setEditInches] = useState('');
   const [editMetric, setEditMetric] = useState('');
 
-  const fitScale = Math.min(430 / Math.max(dimensions.length, 108), 230 / Math.max(geometry.height, 36));
+  const planWidth = geometry.width || dimensions.length;
+  const fitScale = Math.min(430 / Math.max(planWidth, 108), 230 / Math.max(geometry.height, 36));
   const scale = drag ? drag.startScale : fitScale;
-  const w = dimensions.length * scale;
+  const w = planWidth * scale;
   const h = geometry.height * scale;
   const x = (640 - w) / 2;
   const y = (420 - h) / 2;
@@ -133,7 +153,23 @@ export function CounterPlan({
     });
   };
 
-  const startSinkDrag = (mode: 'move' | 'width' | 'depth', startValue: number) => (event: ReactPointerEvent<SVGElement>) => {
+  const startSinkMove = () => (event: ReactPointerEvent<SVGElement>) => {
+    if (disabled || !onSinkChange || !sink || sink.offset == null || sink.depth == null) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const currentY = sink.offsetY ?? (dimensions.depth - sink.depth) / 2;
+    setDrag({
+      kind: 'sink',
+      mode: 'move',
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startOffsetX: sink.offset,
+      startOffsetY: currentY,
+      startScale: fitScale,
+    });
+  };
+
+  const startSinkDrag = (mode: 'width' | 'depth', startValue: number) => (event: ReactPointerEvent<SVGElement>) => {
     if (disabled || !onSinkChange || !sink) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -146,31 +182,76 @@ export function CounterPlan({
     });
   };
 
+  const startVertexDrag = (index: number, point: [number, number]) => (event: ReactPointerEvent<SVGCircleElement>) => {
+    if (disabled || !onCustomVertexChange) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({
+      kind: 'vertex',
+      index,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startPoint: point,
+      startScale: fitScale,
+    });
+  };
+
   const onDragMove = (event: ReactPointerEvent<SVGElement>) => {
     if (!drag) return;
     const svg = event.currentTarget.ownerSVGElement;
     const rect = svg?.getBoundingClientRect();
-    const isY = drag.kind === 'dimension' ? drag.axis === 'y' : drag.mode === 'depth';
-    const pxPerSvgUnit = rect ? (isY ? rect.height / 420 : rect.width / 640) : 1;
-    const deltaPx = (isY ? event.clientY : event.clientX) - drag.startClient;
-    const rawDelta = Math.round(deltaPx / (drag.startScale * pxPerSvgUnit));
+
+    if (drag.kind === 'vertex') {
+      if (!onCustomVertexChange) return;
+      const pxPerX = rect ? rect.width / 640 : 1;
+      const pxPerY = rect ? rect.height / 420 : 1;
+      const dx = Math.round((event.clientX - drag.startClientX) / (drag.startScale * pxPerX));
+      const dy = Math.round((event.clientY - drag.startClientY) / (drag.startScale * pxPerY));
+      onCustomVertexChange(drag.index, [Math.max(0, drag.startPoint[0] + dx), Math.max(0, drag.startPoint[1] + dy)]);
+      return;
+    }
 
     if (drag.kind === 'dimension') {
+      const isY = drag.axis === 'y';
+      const pxPerSvgUnit = rect ? (isY ? rect.height / 420 : rect.width / 640) : 1;
+      const deltaPx = (isY ? event.clientY : event.clientX) - drag.startClient;
+      const rawDelta = Math.round(deltaPx / (drag.startScale * pxPerSvgUnit));
       const deltaInches = drag.invert ? -rawDelta : rawDelta;
       commitIfValid(drag.field, Math.max(1, drag.startInches + deltaInches));
       return;
     }
 
     if (!onSinkChange || !sink || sink.width == null || sink.depth == null || sink.offset == null) return;
+    const pxPerX = rect ? rect.width / 640 : 1;
+    const pxPerY = rect ? rect.height / 420 : 1;
+
     if (drag.mode === 'move') {
-      const maxOffset = Math.max(1, dimensions.length - sink.width - 1);
-      onSinkChange({ offset: Math.max(1, Math.min(maxOffset, drag.startValue + rawDelta)) });
+      const deltaX = Math.round((event.clientX - drag.startClientX) / (drag.startScale * pxPerX));
+      const deltaY = Math.round((event.clientY - drag.startClientY) / (drag.startScale * pxPerY));
+      const maxOffsetX = Math.max(1, dimensions.length - sink.width - 1);
+      const maxHeight = dimensions.shape === 'Rectangle' ? dimensions.depth : Math.max(dimensions.leftReturn ?? dimensions.depth, dimensions.rightReturn ?? dimensions.depth);
+      const maxOffsetY = Math.max(1, maxHeight - sink.depth - 1);
+      const nextX = Math.max(1, Math.min(maxOffsetX, drag.startOffsetX + deltaX));
+      const nextY = Math.max(1, Math.min(maxOffsetY, drag.startOffsetY + deltaY));
+      if (!sinkError({ ...sink, offset: nextX, offsetY: nextY }, dimensions)) {
+        onSinkChange({ offset: nextX, offsetY: nextY });
+      } else if (!sinkError({ ...sink, offset: nextX }, dimensions)) {
+        onSinkChange({ offset: nextX });
+      } else if (!sinkError({ ...sink, offsetY: nextY }, dimensions)) {
+        onSinkChange({ offsetY: nextY });
+      }
     } else if (drag.mode === 'width') {
-      const maxWidth = Math.max(4, dimensions.length - sink.offset - 1);
-      onSinkChange({ width: Math.max(4, Math.min(maxWidth, drag.startValue + rawDelta)) });
+      const rawDelta = Math.round((event.clientX - drag.startClient) / (drag.startScale * pxPerX));
+      const nextW = Math.max(4, drag.startValue + rawDelta);
+      if (!sinkError({ ...sink, width: nextW }, dimensions)) {
+        onSinkChange({ width: nextW });
+      }
     } else {
-      const maxDepth = Math.max(4, dimensions.depth - 2);
-      onSinkChange({ depth: Math.max(4, Math.min(maxDepth, drag.startValue + rawDelta)) });
+      const rawDelta = Math.round((event.clientY - drag.startClient) / (drag.startScale * pxPerY));
+      const nextD = Math.max(4, drag.startValue + rawDelta);
+      if (!sinkError({ ...sink, depth: nextD }, dimensions)) {
+        onSinkChange({ depth: nextD });
+      }
     }
   };
 
@@ -341,84 +422,91 @@ export function CounterPlan({
         </marker>
       </defs>
 
-      <g className="dimension-lines">
-        <line x1={x + 5} y1={y - 38} x2={x + w - 5} y2={y - 38} markerStart={`url(#${arrowId})`} markerEnd={`url(#${arrowId})`} />
-        <line x1={x} y1={y - 44} x2={x} y2={y - 32} />
-        <line x1={x + w} y1={y - 44} x2={x + w} y2={y - 32} />
-        {editingField !== 'length' && (
-          <text
-            x="320"
-            y={y - 54}
-            textAnchor="middle"
-            className={onDimensionChange && !disabled ? 'dimension-editable' : undefined}
-            onClick={() => beginEdit('length', dimensions.length)}
-          >
-            {dimensions.shape === 'Rectangle' ? 'Length' : 'Width'}: {label(dimensions.length)}
-          </text>
-        )}
-        {renderInlineEditor('length', 320, y - 56)}
-      </g>
+      {dimensions.shape !== 'Custom' && (
+        <>
+          <g className="dimension-lines">
+            <line x1={x + 5} y1={y - 38} x2={x + w - 5} y2={y - 38} markerStart={`url(#${arrowId})`} markerEnd={`url(#${arrowId})`} />
+            <line x1={x} y1={y - 44} x2={x} y2={y - 32} />
+            <line x1={x + w} y1={y - 44} x2={x + w} y2={y - 32} />
+            {editingField !== 'length' && (
+              <text
+                x="320"
+                y={y - 54}
+                textAnchor="middle"
+                className={onDimensionChange && !disabled ? 'dimension-editable' : undefined}
+                onClick={() => beginEdit('length', dimensions.length)}
+              >
+                {dimensions.shape === 'Rectangle' ? 'Length' : 'Width'}: {label(dimensions.length)}
+              </text>
+            )}
+            {renderInlineEditor('length', 320, y - 56)}
+          </g>
 
-      {verticalDimension(
-        dimensions.shape === 'Rectangle' ? 'depth' : 'leftReturn',
-        x - 35,
-        dimensions.shape === 'Rectangle' ? dimensions.depth : dimensions.leftReturn!,
-        `${dimensions.shape === 'Rectangle' ? 'Depth' : 'Left'}: ${label(dimensions.shape === 'Rectangle' ? dimensions.depth : dimensions.leftReturn!)}`,
+          {verticalDimension(
+            dimensions.shape === 'Rectangle' ? 'depth' : 'leftReturn',
+            x - 35,
+            dimensions.shape === 'Rectangle' ? dimensions.depth : dimensions.leftReturn!,
+            `${dimensions.shape === 'Rectangle' ? 'Depth' : 'Left'}: ${label(dimensions.shape === 'Rectangle' ? dimensions.depth : dimensions.leftReturn!)}`,
+          )}
+          {dimensions.shape === 'U' && verticalDimension('rightReturn', x + w + 48, dimensions.rightReturn!, `Right: ${label(dimensions.rightReturn!)}`)}
+        </>
       )}
-      {dimensions.shape === 'U' && verticalDimension('rightReturn', x + w + 48, dimensions.rightReturn!, `Right: ${label(dimensions.rightReturn!)}`)}
 
       <path className="counter-surface" d={buildCounterPath(geometry.points, cornerMask, cornerRadius, x, y, scale)} />
 
-      {sink && (
-        <g role="img" aria-label={`${sink.type} cutout, ${sink.width} by ${sink.depth} inches, ${sink.offset} inches from left`}>
-          <rect
-            className={onSinkChange && !disabled ? 'sink-cutout is-draggable' : 'sink-cutout'}
-            x={x + sink.offset! * scale}
-            y={y + ((dimensions.depth - sink.depth!) * scale) / 2}
-            width={sink.width! * scale}
-            height={sink.depth! * scale}
-            rx="3"
-            onPointerDown={startSinkDrag('move', sink.offset!)}
-            onPointerMove={onDragMove}
-            onPointerUp={endDrag}
-          />
-          {onSinkChange && !disabled && (
-            <>
-              <g
-                className="sink-handle is-ew"
-                onPointerDown={startSinkDrag('width', sink.width!)}
-                onPointerMove={onDragMove}
-                onPointerUp={endDrag}
-              >
-                <title>Drag to resize sink width (1 in steps)</title>
-                <rect
-                  x={x + (sink.offset! + sink.width!) * scale - 3}
-                  y={y + (dimensions.depth * scale) / 2 - 8}
-                  width="6"
-                  height="16"
-                  rx="3"
-                />
-              </g>
-              <g
-                className="sink-handle is-ns"
-                onPointerDown={startSinkDrag('depth', sink.depth!)}
-                onPointerMove={onDragMove}
-                onPointerUp={endDrag}
-              >
-                <title>Drag to resize sink depth (1 in steps)</title>
-                <rect
-                  x={x + (sink.offset! + sink.width! / 2) * scale - 8}
-                  y={y + ((dimensions.depth + sink.depth!) * scale) / 2 - 3}
-                  width="16"
-                  height="6"
-                  rx="3"
-                />
-              </g>
-            </>
-          )}
-          <title>{sink.type}: {label(sink.width!)} × {label(sink.depth!)} (drag to move or resize)</title>
-        </g>
-      )}
+      {sink && (() => {
+        const sinkY = sink.offsetY ?? (dimensions.depth - sink.depth!) / 2;
+        return (
+          <g role="img" aria-label={`${sink.type} cutout, ${sink.width} by ${sink.depth} inches, ${sink.offset} inches from left`}>
+            <rect
+              className={onSinkChange && !disabled ? 'sink-cutout is-draggable' : 'sink-cutout'}
+              x={x + sink.offset! * scale}
+              y={y + sinkY * scale}
+              width={sink.width! * scale}
+              height={sink.depth! * scale}
+              rx="3"
+              onPointerDown={startSinkMove()}
+              onPointerMove={onDragMove}
+              onPointerUp={endDrag}
+            />
+            {onSinkChange && !disabled && (
+              <>
+                <g
+                  className="sink-handle is-ew"
+                  onPointerDown={startSinkDrag('width', sink.width!)}
+                  onPointerMove={onDragMove}
+                  onPointerUp={endDrag}
+                >
+                  <title>Drag to resize sink width (1 in steps)</title>
+                  <rect
+                    x={x + (sink.offset! + sink.width!) * scale - 3}
+                    y={y + (sinkY + sink.depth! / 2) * scale - 8}
+                    width="6"
+                    height="16"
+                    rx="3"
+                  />
+                </g>
+                <g
+                  className="sink-handle is-ns"
+                  onPointerDown={startSinkDrag('depth', sink.depth!)}
+                  onPointerMove={onDragMove}
+                  onPointerUp={endDrag}
+                >
+                  <title>Drag to resize sink depth (1 in steps)</title>
+                  <rect
+                    x={x + (sink.offset! + sink.width! / 2) * scale - 8}
+                    y={y + (sinkY + sink.depth!) * scale - 3}
+                    width="16"
+                    height="6"
+                    rx="3"
+                  />
+                </g>
+              </>
+            )}
+            <title>{sink.type}: {label(sink.width!)} × {label(sink.depth!)} (drag to move or resize)</title>
+          </g>
+        );
+      })()}
 
       {counterEdges(geometry.points).map(edge => {
         const selected = Boolean(edgeMask & (1 << edge.index));
@@ -458,7 +546,7 @@ export function CounterPlan({
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdge(edge.index); } }}
             />
             <text className={selected ? 'edge-number' : 'edge-number is-muted'} x={mx} y={my - 8} textAnchor="middle">
-              E{edge.index + 1}
+              {dimensions.shape === 'Custom' ? `E${edge.index + 1} (${label(edge.feet * 12)})` : `E${edge.index + 1}`}
             </text>
           </g>
         );
@@ -493,7 +581,22 @@ export function CounterPlan({
         );
       })}
 
-      {onDimensionChange && !disabled && (
+      {dimensions.shape === 'Custom' && onCustomVertexChange && !disabled && geometry.points.map((pt, idx) => (
+        <circle
+          key={`v-${idx}`}
+          className="custom-vertex-handle"
+          cx={x + pt[0] * scale}
+          cy={y + pt[1] * scale}
+          r="5"
+          onPointerDown={startVertexDrag(idx, pt)}
+          onPointerMove={onDragMove}
+          onPointerUp={endDrag}
+        >
+          <title>Drag corner C{idx + 1} to reshape (1 in steps)</title>
+        </circle>
+      ))}
+
+      {dimensions.shape !== 'Custom' && onDimensionChange && !disabled && (
         <>
           <g
             className="resize-handle is-ew"
@@ -531,7 +634,7 @@ export function CounterPlan({
             <rect x={x + w / 2 - 12} y={depthY - 4} width="24" height="8" rx="4" />
           </g>
 
-          {dimensions.shape !== 'Rectangle' && (
+          {(dimensions.shape === 'L' || dimensions.shape === 'U') && (
             <g
               className="resize-handle is-ns"
               onPointerDown={startDrag('leftReturn', 'y', dimensions.leftReturn!)}
@@ -581,7 +684,7 @@ export function CounterPlan({
         </>
       )}
 
-      {dimensions.shape !== 'Rectangle' && (
+      {(dimensions.shape === 'L' || dimensions.shape === 'U') && (
         <text
           x="320"
           y={y + h + 44}
@@ -598,7 +701,7 @@ export function CounterPlan({
           {editingField !== 'cornerRadius' && (
             <text
               x="320"
-              y={dimensions.shape !== 'Rectangle' ? y + h + 68 : y + h + 44}
+              y={dimensions.shape === 'L' || dimensions.shape === 'U' ? y + h + 68 : y + h + 44}
               textAnchor="middle"
               className="dimension-editable"
               onClick={() => beginEdit('cornerRadius', cornerRadius)}
@@ -606,7 +709,7 @@ export function CounterPlan({
               Corner radius: {metric ? label(cornerRadius) : `${cornerRadius} in`}
             </text>
           )}
-          {renderInlineEditor('cornerRadius', 320, dimensions.shape !== 'Rectangle' ? y + h + 66 : y + h + 42)}
+          {renderInlineEditor('cornerRadius', 320, dimensions.shape === 'L' || dimensions.shape === 'U' ? y + h + 66 : y + h + 42)}
         </>
       )}
     </svg>

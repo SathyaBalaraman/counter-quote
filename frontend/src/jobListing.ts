@@ -1,17 +1,19 @@
 import type { Job, Material } from './api';
-import { counterGeometry, edgeRates, outsideCorners, qualityRates, quoteCounter, shapeError, sinkError, sinkRates } from './rectangleQuote';
+import { counterGeometry, edgeRates, outsideCorners, parseCustomPoints, qualityRates, quoteCounter, shapeError, sinkError, sinkRates } from './rectangleQuote';
 
 export type JobSummary = { geometry: ReturnType<typeof counterGeometry> | null; price: number | null; priceKind: 'saved' | 'current' | 'unavailable'; issue: string | null };
 export function summarizeJob(job: Job, materials: Material[]): JobSummary {
   const empty: JobSummary = { geometry: null, price: null, priceKind: 'unavailable', issue: null };
-  if (!['Rectangle', 'L', 'U'].includes(job.shape) || job.lengthInches == null || job.depthInches == null) return { ...empty, issue: 'Measurements not saved' };
-  const dimensions = { shape: job.shape, length: job.lengthInches, depth: job.depthInches, leftReturn: job.leftReturnInches, rightReturn: job.rightReturnInches, leftLegWidth: job.leftLegWidthInches ?? null, rightLegWidth: job.rightLegWidthInches ?? null };
+  const customPoints = job.shape === 'Custom' ? parseCustomPoints(job.customPointsJson) : null;
+  if (job.shape === 'Custom' && !customPoints) return { ...empty, issue: 'Draw custom shape' };
+  if (job.shape !== 'Custom' && (!['Rectangle', 'L', 'U'].includes(job.shape) || job.lengthInches == null || job.depthInches == null)) return { ...empty, issue: 'Measurements not saved' };
+  const dimensions = { shape: job.shape, length: job.lengthInches ?? 0, depth: job.depthInches ?? 0, leftReturn: job.leftReturnInches, rightReturn: job.rightReturnInches, leftLegWidth: job.leftLegWidthInches ?? null, rightLegWidth: job.rightLegWidthInches ?? null, customPoints };
   if (shapeError(dimensions)) return { ...empty, issue: 'Review measurements' };
   const geometry = counterGeometry(dimensions);
   if (!materials.some(material => material.name === job.material)) return { ...empty, geometry, issue: 'Review material' };
   if (!Object.hasOwn(qualityRates, job.quality) || !Object.hasOwn(edgeRates, job.edgeFinish) || !Object.hasOwn(sinkRates, job.sinkType)) return { ...empty, geometry, issue: 'Review price options' };
   const validCorners = outsideCorners(geometry.points).reduce((mask, corner) => mask | (1 << corner.index), 0);
-  if (!Number.isInteger(job.exposedEdgeMask) || job.exposedEdgeMask < 0 || job.exposedEdgeMask >= (1 << geometry.points.length) || !Number.isInteger(job.roundedCornerMask) || job.roundedCornerMask < 0 || (job.roundedCornerMask & ~validCorners) !== 0 || sinkError({ type: job.sinkType, width: job.sinkWidthInches, depth: job.sinkDepthInches, offset: job.sinkOffsetInches }, dimensions.length, dimensions.depth)) return { ...empty, geometry, issue: 'Review price options' };
+  if (!Number.isInteger(job.exposedEdgeMask) || job.exposedEdgeMask < 0 || job.exposedEdgeMask >= (1 << geometry.points.length) || !Number.isInteger(job.roundedCornerMask) || job.roundedCornerMask < 0 || (job.roundedCornerMask & ~validCorners) !== 0 || sinkError({ type: job.sinkType, width: job.sinkWidthInches, depth: job.sinkDepthInches, offset: job.sinkOffsetInches, offsetY: job.sinkOffsetYInches ?? null }, dimensions)) return { ...empty, geometry, issue: 'Review price options' };
   if (typeof job.estimatedPrice === 'number' && Number.isFinite(job.estimatedPrice) && job.estimatedPrice > 0) return { geometry, price: job.estimatedPrice, priceKind: 'saved', issue: null };
   const quote = quoteCounter(dimensions, job.quality, job.edgeFinish, job.exposedEdgeMask, job.roundedCornerMask, job.sinkType);
   return { geometry, price: quote.total, priceKind: 'current', issue: null };

@@ -29,6 +29,9 @@ namespace CounterQuote.Api.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CustomPointsJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CustomerName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -103,6 +106,9 @@ namespace CounterQuote.Api.Migrations
                         .HasColumnType("REAL");
 
                     b.Property<double?>("SinkOffsetInches")
+                        .HasColumnType("REAL");
+
+                    b.Property<double?>("SinkOffsetYInches")
                         .HasColumnType("REAL");
 
                     b.Property<string>("SinkType")

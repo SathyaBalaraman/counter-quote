@@ -6,17 +6,57 @@ export const qualityRates = {
 
 export type Quality = keyof typeof qualityRates;
 export type Measurement = { feet: string; inches: string };
-export type Shape = 'Rectangle' | 'L' | 'U';
+export type Shape = 'Rectangle' | 'L' | 'U' | 'Custom';
 export const edgeRates = { Eased: 0, Bevel: 50, Bullnose: 100 };
 export type EdgeFinish = keyof typeof edgeRates;
 export const sinkRates = { None: 0, 'Drop-in': 500, Undermount: 1000 };
 export type SinkType = keyof typeof sinkRates;
-export type SinkDesign = { type: SinkType; width: number | null; depth: number | null; offset: number | null };
-export function sinkError(sink: SinkDesign, counterWidth: number, counterDepth: number): string | null {
+export type SinkDesign = { type: SinkType; width: number | null; depth: number | null; offset: number | null; offsetY?: number | null };
+export function sinkError(sink: SinkDesign, counterWidthOrDimensions: number | CounterDimensions, counterDepth?: number): string | null {
   if (sink.type === 'None') return null;
-  const { width, depth, offset } = sink;
+  const { width, depth, offset, offsetY } = sink;
   if (width === null || depth === null || offset === null || ![width, depth, offset].every(n => Number.isFinite(n) && n >= 0.01 && n <= 12000)) return 'Enter positive sink dimensions and a left offset in inches.';
-  if (offset < 1 || offset + width > counterWidth - 1 || depth > counterDepth - 2) return 'Keep at least 1 inch around the cutout in the top run. Reduce the cutout or adjust its left offset.';
+  const dims: CounterDimensions = typeof counterWidthOrDimensions === 'number'
+    ? { shape: 'Rectangle', length: counterWidthOrDimensions, depth: counterDepth ?? 0, leftReturn: null, rightReturn: null }
+    : counterWidthOrDimensions;
+  const y = offsetY ?? (dims.depth - depth) / 2;
+  if (!Number.isFinite(y) || y < 1) return 'Keep at least 1 inch around the cutout from the back edge.';
+  if (offset < 1 || offset + width > dims.length - 1) return 'Keep at least 1 inch around the cutout from the left and right edges.';
+  if (dims.shape === 'Rectangle') {
+    if (y + depth > dims.depth - 1) return 'Keep at least 1 inch around the cutout from the front edge.';
+    return null;
+  }
+  if (dims.shape === 'Custom') {
+    const pts = dims.customPoints ?? [];
+    if (pts.length < 3) return 'Draw at least 3 points for a custom countertop.';
+    const norm = normalizePolygon(pts);
+    const samplePoints: [number, number][] = [
+      [offset, y],
+      [offset + width, y],
+      [offset, y + depth],
+      [offset + width, y + depth],
+      [offset + width / 2, y],
+      [offset + width / 2, y + depth],
+      [offset, y + depth / 2],
+      [offset + width, y + depth / 2],
+    ];
+    if (samplePoints.some(([px, py]) => !pointInPolygon(px, py, norm))) {
+      return 'Keep the sink cutout inside the custom countertop.';
+    }
+    for (const edge of counterEdges(norm)) {
+      const dist = pointToSegmentDistance(offset + width / 2, y + depth / 2, edge.start, edge.end);
+      if (dist < 1) return 'Keep at least 1 inch around the cutout inside the countertop.';
+    }
+    return null;
+  }
+  const lw = dims.leftLegWidth ?? dims.depth;
+  const rw = dims.rightLegWidth ?? dims.depth;
+  const l = dims.leftReturn ?? dims.depth;
+  const r = dims.rightReturn ?? dims.depth;
+  if (y + depth <= dims.depth - 1) return null;
+  const inLeftLeg = offset + width <= lw - 1 && y + depth <= l - 1;
+  const inRightLeg = dims.shape === 'U' && offset >= dims.length - rw + 1 && y + depth <= r - 1;
+  if (!inLeftLeg && !inRightLeg) return 'Keep at least 1 inch around the cutout inside the countertop.';
   return null;
 }
 export const cornerRate = 150;
@@ -62,9 +102,75 @@ export type CounterDimensions = {
   rightReturn: number | null;
   leftLegWidth?: number | null;
   rightLegWidth?: number | null;
+  customPoints?: [number, number][] | null;
 };
 
+export function parseCustomPoints(json?: string | null): [number, number][] | null {
+  if (!json) return null;
+  try {
+    const parsed = JSON.parse(json);
+    if (!Array.isArray(parsed) || parsed.length < 3) return null;
+    const valid = parsed.every(
+      p => Array.isArray(p) && p.length === 2 && typeof p[0] === 'number' && typeof p[1] === 'number' && Number.isFinite(p[0]) && Number.isFinite(p[1]),
+    );
+    return valid ? (parsed as [number, number][]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizePolygon(points: [number, number][]): [number, number][] {
+  if (points.length === 0) return [];
+  const minX = Math.min(...points.map(p => p[0]));
+  const minY = Math.min(...points.map(p => p[1]));
+  const shifted: [number, number][] = points.map(([px, py]) => [
+    Math.round((px - minX) * 100) / 100,
+    Math.round((py - minY) * 100) / 100,
+  ]);
+  // Shoelace signed area in SVG Y-down coordinates: > 0 means clockwise.
+  let signedArea = 0;
+  for (let i = 0; i < shifted.length; i++) {
+    const [x1, y1] = shifted[i];
+    const [x2, y2] = shifted[(i + 1) % shifted.length];
+    signedArea += x1 * y2 - x2 * y1;
+  }
+  return signedArea < 0 ? [...shifted].reverse() : shifted;
+}
+
+export function pointInPolygon(px: number, py: number, polygon: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i];
+    const [xj, yj] = polygon[j];
+    const intersect = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointToSegmentDistance(px: number, py: number, a: [number, number], b: [number, number]): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - a[0], py - a[1]);
+  const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / lenSq));
+  return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+}
+
 export function shapeError(d: CounterDimensions): string | null {
+  if (d.shape === 'Custom') {
+    const pts = d.customPoints ?? [];
+    if (pts.length < 3) return 'Draw at least 3 points on the plan to complete your custom shape.';
+    const norm = normalizePolygon(pts);
+    let area2 = 0;
+    for (let i = 0; i < norm.length; i++) {
+      const [x1, y1] = norm[i];
+      const [x2, y2] = norm[(i + 1) % norm.length];
+      area2 += x1 * y2 - x2 * y1;
+    }
+    if (Math.abs(area2) < 1) return 'Custom shape must have a positive area.';
+    return null;
+  }
   if (![d.length, d.depth].every(n => Number.isFinite(n) && n >= 0.01 && n <= 12000)) return 'Enter valid width and depth.';
   if (d.shape === 'Rectangle') return null;
   const lw = d.leftLegWidth ?? d.depth;
@@ -80,6 +186,18 @@ export function shapeError(d: CounterDimensions): string | null {
 export function counterGeometry(d: CounterDimensions) {
   const error = shapeError(d);
   if (error) throw new Error(error);
+  if (d.shape === 'Custom') {
+    const points = normalizePolygon(d.customPoints!);
+    let area2 = 0;
+    for (let i = 0; i < points.length; i++) {
+      const [x1, y1] = points[i];
+      const [x2, y2] = points[(i + 1) % points.length];
+      area2 += x1 * y2 - x2 * y1;
+    }
+    const width = Math.max(...points.map(p => p[0]));
+    const height = Math.max(...points.map(p => p[1]));
+    return { points, area: Math.abs(area2) / 288, width, height };
+  }
   const { length: w, depth: t } = d;
   const l = d.leftReturn ?? t;
   const r = d.rightReturn ?? t;
@@ -91,7 +209,7 @@ export function counterGeometry(d: CounterDimensions) {
       ? [[0,0], [w,0], [w,t], [lw,t], [lw,l], [0,l]]
       : [[0,0], [w,0], [w,r], [w-rw,r], [w-rw,t], [lw,t], [lw,l], [0,l]];
   const area = (w*t + (d.shape === 'Rectangle' ? 0 : (l-t)*lw) + (d.shape === 'U' ? (r-t)*rw : 0)) / 144;
-  return { points, area, height: d.shape === 'Rectangle' ? t : d.shape === 'L' ? l : Math.max(l, r) };
+  return { points, area, width: w, height: d.shape === 'Rectangle' ? t : d.shape === 'L' ? l : Math.max(l, r) };
 }
 
 export function toInches({ feet, inches }: Measurement): number | null {
@@ -161,13 +279,15 @@ export type SlabPiece = {
 };
 
 export function slabLayout(dimensions: CounterDimensions, slabWidth = 120, slabHeight = 72) {
+  const geometry = counterGeometry(dimensions);
   const { length: w, depth: t } = dimensions;
   const lw = dimensions.leftLegWidth ?? t;
   const rw = dimensions.rightLegWidth ?? t;
-  const rawPieces: { label: string; w: number; h: number }[] = [
-    { label: 'Main run', w, h: t },
-  ];
-  if (dimensions.shape !== 'Rectangle' && dimensions.leftReturn && dimensions.leftReturn > t) {
+  const rawPieces: { label: string; w: number; h: number }[] =
+    dimensions.shape === 'Custom'
+      ? [{ label: 'Custom top', w: geometry.width, h: geometry.height }]
+      : [{ label: 'Main run', w, h: t }];
+  if (dimensions.shape !== 'Rectangle' && dimensions.shape !== 'Custom' && dimensions.leftReturn && dimensions.leftReturn > t) {
     rawPieces.push({ label: 'Left return', w: dimensions.leftReturn - t, h: lw });
   }
   if (dimensions.shape === 'U' && dimensions.rightReturn && dimensions.rightReturn > t) {
@@ -219,7 +339,6 @@ export function slabLayout(dimensions: CounterDimensions, slabWidth = 120, slabH
     }
   }
 
-  const geometry = counterGeometry(dimensions);
   const usedAreaSqFt = geometry.area;
   const slabCount = Math.max(1, bins.length);
   const totalSlabAreaSqFt = (slabCount * slabWidth * slabHeight) / 144;

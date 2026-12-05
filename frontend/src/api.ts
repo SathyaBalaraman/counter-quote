@@ -11,7 +11,8 @@ export interface Job {
   quality: 'Budget' | 'Mid-range' | 'Premium';
   lengthInches: number | null;
   depthInches: number | null;
-  shape: 'Rectangle' | 'L' | 'U';
+  shape: 'Rectangle' | 'L' | 'U' | 'Custom';
+  customPointsJson?: string | null;
   leftReturnInches: number | null;
   rightReturnInches: number | null;
   leftLegWidthInches?: number | null;
@@ -24,6 +25,7 @@ export interface Job {
   sinkWidthInches: number | null;
   sinkDepthInches: number | null;
   sinkOffsetInches: number | null;
+  sinkOffsetYInches?: number | null;
 }
 
 export type NewJob = Omit<Job, 'id' | 'createdDate' | 'updatedDate'>;

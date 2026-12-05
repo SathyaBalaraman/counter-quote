@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { NewJob } from './api';
-import { backsplashRate, counterEdges, formatINR, fromInches, outsideCorners, quoteCounter, sinkError, sinkRates, templateRate, type QuoteExtras } from './rectangleQuote';
+import { backsplashRate, counterEdges, formatINR, fromInches, outsideCorners, parseCustomPoints, quoteCounter, sinkError, sinkRates, templateRate, type QuoteExtras } from './rectangleQuote';
 import regularFontUrl from './assets/fonts/NotoSans-Regular.ttf?url';
 import boldFontUrl from './assets/fonts/NotoSans-Bold.ttf?url';
 
@@ -20,9 +20,10 @@ async function loadFont(url: string) {
 
 export async function downloadEstimatePdf({ job, jobId, draft, extras = {} }: ExportInput): Promise<void> {
   if (!job.customerName.trim() || job.lengthInches == null || job.depthInches == null) throw new Error('Enter a customer name and valid dimensions before downloading.');
-  const dimensions = { shape: job.shape, length: job.lengthInches, depth: job.depthInches, leftReturn: job.leftReturnInches, rightReturn: job.rightReturnInches, leftLegWidth: job.leftLegWidthInches ?? null, rightLegWidth: job.rightLegWidthInches ?? null };
-  const sink = { type: job.sinkType, width: job.sinkWidthInches, depth: job.sinkDepthInches, offset: job.sinkOffsetInches };
-  const invalidSink = sinkError(sink, dimensions.length, dimensions.depth);
+  const customPoints = job.shape === 'Custom' ? parseCustomPoints(job.customPointsJson) : null;
+  const dimensions = { shape: job.shape, length: job.lengthInches, depth: job.depthInches, leftReturn: job.leftReturnInches, rightReturn: job.rightReturnInches, leftLegWidth: job.leftLegWidthInches ?? null, rightLegWidth: job.rightLegWidthInches ?? null, customPoints };
+  const sink = { type: job.sinkType, width: job.sinkWidthInches, depth: job.sinkDepthInches, offset: job.sinkOffsetInches, offsetY: job.sinkOffsetYInches ?? null };
+  const invalidSink = sinkError(sink, dimensions);
   if (invalidSink) throw new Error(invalidSink);
   const quote = quoteCounter(dimensions, job.quality, job.edgeFinish, job.exposedEdgeMask, job.roundedCornerMask, job.sinkType, extras);
   fonts ??= Promise.all([loadFont(regularFontUrl), loadFont(boldFontUrl)]).catch(error => { fonts = undefined; throw error; });
@@ -67,8 +68,9 @@ export async function downloadEstimatePdf({ job, jobId, draft, extras = {} }: Ex
   heading('Countertop plan');
   const planTop = y;
   doc.setDrawColor(rule); doc.setFillColor('#fafbf9'); doc.roundedRect(left, planTop, width, 58, 2, 2, 'FD');
-  const scale = Math.min(145/dimensions.length, 34/quote.geometry.height);
-  const px = left+(width-dimensions.length*scale)/2;
+  const planWidth = quote.geometry.width || dimensions.length;
+  const scale = Math.min(145 / planWidth, 34 / quote.geometry.height);
+  const px = left + (width - planWidth * scale) / 2;
   const py = planTop+13+(34-quote.geometry.height*scale)/2;
   const points = quote.geometry.points;
   doc.setFillColor('#deedd9'); doc.setDrawColor(green); doc.setLineWidth(0.4);
@@ -89,14 +91,15 @@ export async function downloadEstimatePdf({ job, jobId, draft, extras = {} }: Ex
     doc.circle(px+corner.point[0]*scale, py+corner.point[1]*scale, 1.2, 'FD');
   }
   if (job.sinkType !== 'None') {
+    const sinkY = job.sinkOffsetYInches ?? (dimensions.depth - job.sinkDepthInches!) / 2;
     doc.setFillColor('#ffffff'); doc.setDrawColor(muted); doc.setLineWidth(0.3);
-    doc.rect(px+job.sinkOffsetInches!*scale, py+(dimensions.depth-job.sinkDepthInches!)*scale/2, job.sinkWidthInches!*scale, job.sinkDepthInches!*scale, 'FD');
+    doc.rect(px+job.sinkOffsetInches!*scale, py+sinkY*scale, job.sinkWidthInches!*scale, job.sinkDepthInches!*scale, 'FD');
   }
   font(8, 'normal'); doc.text(`${job.shape === 'Rectangle' ? 'Length' : 'Width'}: ${measure(dimensions.length)}`, 105, planTop+8, { align: 'center' });
   font(7, 'normal', muted); doc.text(`Depth: ${measure(dimensions.depth)} / Scaled to fit`, 105, planTop+54, { align: 'center' });
   y = planTop+65;
-  if (job.shape !== 'Rectangle') text(`Overall returns: left ${measure(job.leftReturnInches!)}${job.shape === 'U' ? ` / right ${measure(job.rightReturnInches!)}` : ''}`, 8, muted);
-  text(`Shape: ${job.shape === 'Rectangle' ? 'Rectangle' : `${job.shape}-shape`} / Billable area: ${quote.base.area.toLocaleString('en-IN', { maximumFractionDigits: 4 })} sq ft`, 9);
+  if (job.shape === 'L' || job.shape === 'U') text(`Overall returns: left ${measure(job.leftReturnInches!)}${job.shape === 'U' ? ` / right ${measure(job.rightReturnInches!)}` : ''}`, 8, muted);
+  text(`Shape: ${job.shape === 'Rectangle' ? 'Rectangle' : job.shape === 'Custom' ? 'Custom' : `${job.shape}-shape`} / Billable area: ${quote.base.area.toLocaleString('en-IN', { maximumFractionDigits: 4 })} sq ft`, 9);
   y += 5;
 
   const rows = [

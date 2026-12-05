@@ -3,10 +3,11 @@ import { Link, useBlocker } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Icon, type IconName } from './Icon';
 import { CounterPlan } from './CounterPlan';
+import { CustomDrawCanvas } from './CustomDrawCanvas';
 import { SlabLayout } from './SlabLayout';
 import type { Job, NewJob } from '../api';
 import { getMaterials } from '../api';
-import { backsplashRate, cornerRate, counterEdges, counterGeometry, edgeRates, formatINR, fromInches, outsideCorners, qualityRates, quoteCounter, shapeError, sinkError, sinkRates, templateRate, toInches, type EdgeFinish, type Measurement, type Quality, type Shape, type SinkType } from '../rectangleQuote';
+import { backsplashRate, cornerRate, counterEdges, counterGeometry, edgeRates, formatINR, fromInches, normalizePolygon, outsideCorners, parseCustomPoints, qualityRates, quoteCounter, shapeError, sinkError, sinkRates, templateRate, toInches, type EdgeFinish, type Measurement, type Quality, type Shape, type SinkType } from '../rectangleQuote';
 
 type Props = {
   job?: Job;
@@ -35,6 +36,9 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
   const [length, setLength] = useState<Measurement>(fromInches(job?.lengthInches ?? 120));
   const [depth, setDepth] = useState<Measurement>(fromInches(job?.depthInches ?? 24));
   const [shape, setShape] = useState<Shape>(job?.shape ?? 'Rectangle');
+  const [customPoints, setCustomPoints] = useState<[number, number][]>(() => parseCustomPoints(job?.customPointsJson) ?? []);
+  const [isDrawingCustom, setIsDrawingCustom] = useState(job?.shape === 'Custom' && !parseCustomPoints(job?.customPointsJson));
+  const [snapAngle, setSnapAngle] = useState(true);
   const [leftReturn, setLeftReturn] = useState<Measurement>(fromInches(job?.leftReturnInches ?? 84));
   const [rightReturn, setRightReturn] = useState<Measurement>(fromInches(job?.rightReturnInches ?? 84));
   const [equalLegDepth, setEqualLegDepth] = useState(job?.leftLegWidthInches == null && job?.rightLegWidthInches == null);
@@ -48,14 +52,16 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
   const [sinkWidth, setSinkWidth] = useState(String(job?.sinkWidthInches ?? 30));
   const [sinkDepth, setSinkDepth] = useState(String(job?.sinkDepthInches ?? 18));
   const [sinkOffset, setSinkOffset] = useState(String(job?.sinkOffsetInches ?? Math.max(1, ((job?.lengthInches ?? 120)-30)/2)));
+  const [sinkOffsetY, setSinkOffsetY] = useState(job?.sinkOffsetYInches != null ? String(job.sinkOffsetYInches) : '');
   const snapshot = JSON.stringify({ customerName, projectLocation, installationArea, jobNotes, material, quality, length, depth, shape,
-    leftReturn: shape !== 'Rectangle' ? leftReturn : null, rightReturn: shape === 'U' ? rightReturn : null,
+    customPoints: shape === 'Custom' ? customPoints : null,
+    leftReturn: shape === 'L' || shape === 'U' ? leftReturn : null, rightReturn: shape === 'U' ? rightReturn : null,
     equalLegDepth,
-    leftLegWidth: shape !== 'Rectangle' && !equalLegDepth ? leftLegWidth : null,
+    leftLegWidth: (shape === 'L' || shape === 'U') && !equalLegDepth ? leftLegWidth : null,
     rightLegWidth: shape === 'U' && !equalLegDepth ? rightLegWidth : null,
     edgeFinish, exposedEdgeMask, roundedCornerMask, cornerRadius: roundedCornerMask ? cornerRadius : null, sinkType,
     sinkWidth: sinkType !== 'None' ? sinkWidth : null, sinkDepth: sinkType !== 'None' ? sinkDepth : null,
-    sinkOffset: sinkType !== 'None' ? sinkOffset : null });
+    sinkOffset: sinkType !== 'None' ? sinkOffset : null, sinkOffsetY: sinkType !== 'None' ? sinkOffsetY : null });
   const [baseline, setBaseline] = useState(snapshot);
   const [hasSaved, setHasSaved] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -79,9 +85,9 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
   }, [blocker.state]);
   const lengthInches = toInches(length);
   const depthInches = toInches(depth);
-  const leftReturnInches = shape === 'Rectangle' ? null : toInches(leftReturn);
+  const leftReturnInches = shape === 'L' || shape === 'U' ? toInches(leftReturn) : null;
   const rightReturnInches = shape === 'U' ? toInches(rightReturn) : null;
-  const leftLegWidthInches = shape === 'Rectangle' || equalLegDepth ? null : toInches(leftLegWidth);
+  const leftLegWidthInches = (shape !== 'L' && shape !== 'U') || equalLegDepth ? null : toInches(leftLegWidth);
   const rightLegWidthInches = shape !== 'U' || equalLegDepth ? null : toInches(rightLegWidth);
   const dimensions = {
     shape,
@@ -91,18 +97,22 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
     rightReturn: rightReturnInches,
     leftLegWidth: leftLegWidthInches,
     rightLegWidth: rightLegWidthInches,
+    customPoints: shape === 'Custom' ? customPoints : null,
   };
-  const validationError = lengthInches === null || depthInches === null
-    ? 'Enter whole feet and inches from 0 to 11.99. Each dimension must be between 0.01 and 12,000 inches.'
-    : shapeError(dimensions);
+  const validationError = shape === 'Custom'
+    ? shapeError(dimensions)
+    : lengthInches === null || depthInches === null
+      ? 'Enter whole feet and inches from 0 to 11.99. Each dimension must be between 0.01 and 12,000 inches.'
+      : shapeError(dimensions);
   const geometry = validationError ? null : counterGeometry(dimensions);
   const sink = {
     type: sinkType,
     width: sinkType === 'None' || !sinkWidth.trim() ? null : Number(sinkWidth),
     depth: sinkType === 'None' || !sinkDepth.trim() ? null : Number(sinkDepth),
     offset: sinkType === 'None' || !sinkOffset.trim() ? null : Number(sinkOffset),
+    offsetY: sinkType === 'None' || !sinkOffsetY.trim() ? null : Number(sinkOffsetY),
   };
-  const sinkValidation = geometry ? sinkError(sink, lengthInches!, depthInches!) : null;
+  const sinkValidation = geometry ? sinkError(sink, dimensions) : null;
   const quoteExtras = {
     backsplashMask,
     includeTemplate,
@@ -132,10 +142,11 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
     else if (field === 'leftLegWidth') setLeftLegWidth(next);
     else if (field === 'rightLegWidth') setRightLegWidth(next);
   };
-  const handleSinkChange = (next: { width?: number; depth?: number; offset?: number }) => {
+  const handleSinkChange = (next: { width?: number; depth?: number; offset?: number; offsetY?: number }) => {
     if (next.width !== undefined) setSinkWidth(String(Math.round(next.width * 100) / 100));
     if (next.depth !== undefined) setSinkDepth(String(Math.round(next.depth * 100) / 100));
     if (next.offset !== undefined) setSinkOffset(String(Math.round(next.offset * 100) / 100));
+    if (next.offsetY !== undefined) setSinkOffsetY(String(Math.round(next.offsetY * 100) / 100));
   };
   const toggleCorner = (index: number) => {
     if (isPending) return;
@@ -155,10 +166,12 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
   ];
   const parsedCornerRadius = Number(cornerRadius);
   const effectiveCornerRadius = Number.isFinite(parsedCornerRadius) && parsedCornerRadius >= 0.25 && parsedCornerRadius <= 24 ? parsedCornerRadius : 1.5;
-  const currentDesign = (): NewJob => ({ customerName: customerName.trim(), projectLocation: projectLocation.trim(), installationArea, jobNotes: jobNotes.trim(), material: selectedMaterial, quality, shape, lengthInches, depthInches, leftReturnInches, rightReturnInches, leftLegWidthInches, rightLegWidthInches, edgeFinish, exposedEdgeMask, roundedCornerMask, cornerRadiusInches: roundedCornerMask ? effectiveCornerRadius : null, sinkType, sinkWidthInches: sink.width, sinkDepthInches: sink.depth, sinkOffsetInches: sink.offset, estimatedPrice: total });
+  const customBoundsWidth = shape === 'Custom' && geometry ? geometry.width : lengthInches;
+  const customBoundsHeight = shape === 'Custom' && geometry ? geometry.height : depthInches;
+  const currentDesign = (): NewJob => ({ customerName: customerName.trim(), projectLocation: projectLocation.trim(), installationArea, jobNotes: jobNotes.trim(), material: selectedMaterial, quality, shape, customPointsJson: shape === 'Custom' ? JSON.stringify(normalizePolygon(customPoints)) : null, lengthInches: customBoundsWidth, depthInches: customBoundsHeight, leftReturnInches, rightReturnInches, leftLegWidthInches, rightLegWidthInches, edgeFinish, exposedEdgeMask, roundedCornerMask, cornerRadiusInches: roundedCornerMask ? effectiveCornerRadius : null, sinkType, sinkWidthInches: sink.width, sinkDepthInches: sink.depth, sinkOffsetInches: sink.offset, sinkOffsetYInches: sink.offsetY ?? null, estimatedPrice: total });
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (estimate && materialValid && customerName.trim() && lengthInches !== null && depthInches !== null) {
+    if (estimate && materialValid && customerName.trim() && (shape === 'Custom' ? Boolean(geometry) : (lengthInches !== null && depthInches !== null))) {
       try {
         const savedJob = await onSave(currentDesign());
         setBaseline(snapshot);
@@ -170,13 +183,13 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
   };
   const resetDesign = () => {
     if (!window.confirm('Reset the countertop to the default rectangle? Customer details will be kept.')) return;
-    setShape('Rectangle'); setLength(fromInches(120)); setDepth(fromInches(24));
+    setShape('Rectangle'); setCustomPoints([]); setIsDrawingCustom(false); setLength(fromInches(120)); setDepth(fromInches(24));
     setLeftReturn(fromInches(84)); setRightReturn(fromInches(84));
     setEqualLegDepth(true); setLeftLegWidth(fromInches(24)); setRightLegWidth(fromInches(24));
     setMaterial(catalogue.data?.[0]?.name ?? ''); setQuality('Budget'); setEdgeFinish('Eased');
     setExposedEdgeMask(0); setBacksplashMask(0); setRoundedCornerMask(0); setCornerRadius('1.5'); setSinkType('None');
     setIncludeTemplate(false); setDiscountPercent('0'); setGstPercent('0');
-    setSinkWidth('30'); setSinkDepth('18'); setSinkOffset('45');
+    setSinkWidth('30'); setSinkDepth('18'); setSinkOffset('45'); setSinkOffsetY('');
   };
   const status = isPending ? 'Saving...' : dirty ? 'Unsaved changes' : hasSaved ? 'Changes saved' : job ? 'Saved job' : 'Draft — not saved';
   const cannotSave = isPending || !estimate || !materialValid || !customerName.trim();
@@ -222,38 +235,59 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
               <legend className="sr-only">Shape and dimensions</legend>
               <span className="control-label">Countertop shape</span>
               <div className="shape-picker" role="group" aria-label="Countertop shape">
-                {(['Rectangle', 'L', 'U'] as Shape[]).map(option => <button type="button" key={option} className="shape-option" aria-pressed={shape === option} onClick={() => { if (option !== shape) { setShape(option); setExposedEdgeMask(0); setBacksplashMask(0); setRoundedCornerMask(0); } }}>
-                  <svg viewBox="0 0 48 40" aria-hidden="true"><path d={option === 'Rectangle' ? 'M5 10H43V30H5Z' : option === 'L' ? 'M5 5H43V15H15V35H5Z' : 'M5 5H43V35H33V15H15V35H5Z'} /></svg>
+                {(['Rectangle', 'L', 'U', 'Custom'] as Shape[]).map(option => <button type="button" key={option} className="shape-option" aria-pressed={shape === option} onClick={() => { if (option !== shape) { setShape(option); setExposedEdgeMask(0); setBacksplashMask(0); setRoundedCornerMask(0); if (option === 'Custom' && customPoints.length < 3) setIsDrawingCustom(true); else setIsDrawingCustom(false); } }}>
+                  <svg viewBox="0 0 48 40" aria-hidden="true"><path d={option === 'Rectangle' ? 'M5 10H43V30H5Z' : option === 'L' ? 'M5 5H43V15H15V35H5Z' : option === 'U' ? 'M5 5H43V35H33V15H15V35H5Z' : 'M6 8H36L42 20V34H16V22H6Z'} /></svg>
                   {option === 'L' ? 'L-shape' : option === 'U' ? 'U-shape' : option}
                 </button>)}
               </div>
-              <div className="dimension-grid">
-                {dimensionInputs.map(({ name, value, set }) => <fieldset key={name}>
-                  <legend>{name}</legend>
-                  <div className="measurement-inputs">
-                    <label><span className="sr-only">{name} feet</span><div className="unit-input"><input type="number" min="0" step="1" required aria-label={`${name} feet`} aria-invalid={toInches(value) === null} aria-describedby={validationError ? 'dimensions-error' : undefined} value={value.feet} onChange={(e) => set({ ...value, feet: e.target.value })} /><span aria-hidden="true">ft</span></div></label>
-                    <label><span className="sr-only">{name} inches</span><div className="unit-input"><input type="number" min="0" max="11.99" step="0.01" required aria-label={`${name} inches`} aria-invalid={toInches(value) === null} aria-describedby={validationError ? 'dimensions-error' : undefined} value={value.inches} onChange={(e) => set({ ...value, inches: e.target.value })} /><span aria-hidden="true">in</span></div></label>
-                  </div>
-                </fieldset>)}
-              </div>
-              {shape !== 'Rectangle' && (
-                <label className="edge-choice">
-                  <input
-                    type="checkbox"
-                    checked={equalLegDepth}
-                    onChange={e => {
-                      const nextEqual = e.target.checked;
-                      setEqualLegDepth(nextEqual);
-                      if (!nextEqual) {
-                        setLeftLegWidth(depth);
-                        setRightLegWidth(depth);
-                      }
+              {shape === 'Custom' ? (
+                <div className="custom-shape-controls">
+                  <label className="edge-choice">
+                    <input type="checkbox" checked={snapAngle} onChange={e => setSnapAngle(e.target.checked)} />
+                    90° / 45° angle snap
+                  </label>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      setIsDrawingCustom(true);
+                      setViewMode('plan');
                     }}
-                  />
-                  Equal depth across all legs
-                </label>
+                  >
+                    {customPoints.length >= 3 ? 'Redraw shape' : 'Draw on canvas'}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="dimension-grid">
+                    {dimensionInputs.map(({ name, value, set }) => <fieldset key={name}>
+                      <legend>{name}</legend>
+                      <div className="measurement-inputs">
+                        <label><span className="sr-only">{name} feet</span><div className="unit-input"><input type="number" min="0" step="1" required aria-label={`${name} feet`} aria-invalid={toInches(value) === null} aria-describedby={validationError ? 'dimensions-error' : undefined} value={value.feet} onChange={(e) => set({ ...value, feet: e.target.value })} /><span aria-hidden="true">ft</span></div></label>
+                        <label><span className="sr-only">{name} inches</span><div className="unit-input"><input type="number" min="0" max="11.99" step="0.01" required aria-label={`${name} inches`} aria-invalid={toInches(value) === null} aria-describedby={validationError ? 'dimensions-error' : undefined} value={value.inches} onChange={(e) => set({ ...value, inches: e.target.value })} /><span aria-hidden="true">in</span></div></label>
+                      </div>
+                    </fieldset>)}
+                  </div>
+                  {(shape === 'L' || shape === 'U') && (
+                    <label className="edge-choice">
+                      <input
+                        type="checkbox"
+                        checked={equalLegDepth}
+                        onChange={e => {
+                          const nextEqual = e.target.checked;
+                          setEqualLegDepth(nextEqual);
+                          if (!nextEqual) {
+                            setLeftLegWidth(depth);
+                            setRightLegWidth(depth);
+                          }
+                        }}
+                      />
+                      Equal depth across all legs
+                    </label>
+                  )}
+                  {(shape === 'L' || shape === 'U') && <p className="field-help">Returns include the top strip.{equalLegDepth ? ' All legs share one depth.' : ' Drag inner leg edges or edit widths below.'}</p>}
+                </>
               )}
-              {shape !== 'Rectangle' && <p className="field-help">Returns include the top strip.{equalLegDepth ? ' All legs share one depth.' : ' Drag inner leg edges or edit widths below.'}</p>}
               {validationError && <p id="dimensions-error" className="errors" role="status">{validationError}</p>}
             </fieldset>
           </details>
@@ -299,9 +333,23 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
           <details className="option-section">
             <summary><Icon name="sink" /><span>Sink cutout</span><small>{sinkType}</small></summary>
             <fieldset><legend className="sr-only">Sink cutout</legend>
-              <label>Cutout type<select aria-label="Cutout type" value={sinkType} onChange={(e) => setSinkType(e.target.value as SinkType)}>{(Object.keys(sinkRates) as SinkType[]).map(type => <option key={type} value={type}>{type} — {formatINR(sinkRates[type])}</option>)}</select></label>
+              <label>Cutout type<select aria-label="Cutout type" value={sinkType} onChange={(e) => {
+                const nextType = e.target.value as SinkType;
+                if (sinkType === 'None' && nextType !== 'None' && geometry) {
+                  const targetW = shape === 'Custom' ? geometry.width : dimensions.length;
+                  const targetH = shape === 'Custom' ? geometry.height : dimensions.depth;
+                  const sw = Math.min(30, Math.max(4, Math.floor(targetW - 2)));
+                  const sd = Math.min(18, Math.max(4, Math.floor(targetH - 2)));
+                  setSinkWidth(String(sw));
+                  setSinkDepth(String(sd));
+                  setSinkOffset(String(Math.max(1, Math.round((targetW - sw) / 2))));
+                  setSinkOffsetY(String(Math.max(1, Math.round((targetH - sd) / 2))));
+                }
+                setSinkType(nextType);
+              }}>{(Object.keys(sinkRates) as SinkType[]).map(type => <option key={type} value={type}>{type} — {formatINR(sinkRates[type])}</option>)}</select></label>
               {sinkType !== 'None' && <>
                 {[{ name: 'Cutout width', value: sinkWidth, set: setSinkWidth }, { name: 'Cutout depth', value: sinkDepth, set: setSinkDepth }, { name: 'Offset from left edge', value: sinkOffset, set: setSinkOffset }].map(input => <label key={input.name}>{input.name} (in)<input type="number" min="0.01" max="12000" step="0.01" required aria-invalid={Boolean(sinkValidation)} aria-describedby={sinkValidation ? 'sink-error' : undefined} value={input.value} onChange={(e) => input.set(e.target.value)} /></label>)}
+                <label>Offset from back edge (in)<input type="number" min="1" max="12000" step="0.01" placeholder="Centered" aria-invalid={Boolean(sinkValidation)} aria-describedby={sinkValidation ? 'sink-error' : undefined} value={sinkOffsetY} onChange={(e) => setSinkOffsetY(e.target.value)} /></label>
               </>}
               {sinkValidation && <p id="sink-error" className="errors" role="status">{sinkValidation}</p>}
             </fieldset>
@@ -386,9 +434,40 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
                 {exportError && <p className="errors pdf-export-error" role="alert">{exportError}</p>}
                 {!customerName.trim() && <p className="field-help">Enter a customer name to save or download.</p>}
               </div>
+            ) : shape === 'Custom' && (isDrawingCustom || customPoints.length < 3) && viewMode === 'plan' ? (
+              <CustomDrawCanvas
+                points={customPoints}
+                metric={metric}
+                snapAngle={snapAngle}
+                onChange={setCustomPoints}
+                onFinish={pts => {
+                  setCustomPoints(normalizePolygon(pts));
+                  setIsDrawingCustom(false);
+                }}
+              />
             ) : geometry ? (
               viewMode === 'plan' ? (
-                <CounterPlan geometry={geometry} dimensions={dimensions} metric={metric} edgeMask={exposedEdgeMask} backsplashMask={backsplashMask} cornerMask={roundedCornerMask} cornerRadius={effectiveCornerRadius} sink={sinkType !== 'None' && !sinkValidation ? sink : null} disabled={isPending} onEdge={toggleEdge} onCorner={toggleCorner} onDimensionChange={handleDimensionChange} onCornerRadiusChange={r => setCornerRadius(String(r))} onSinkChange={handleSinkChange} />
+                <CounterPlan
+                  geometry={geometry}
+                  dimensions={dimensions}
+                  metric={metric}
+                  edgeMask={exposedEdgeMask}
+                  backsplashMask={backsplashMask}
+                  cornerMask={roundedCornerMask}
+                  cornerRadius={effectiveCornerRadius}
+                  sink={sinkType !== 'None' && !sinkValidation ? sink : null}
+                  disabled={isPending}
+                  onEdge={toggleEdge}
+                  onCorner={toggleCorner}
+                  onDimensionChange={handleDimensionChange}
+                  onCornerRadiusChange={r => setCornerRadius(String(r))}
+                  onSinkChange={handleSinkChange}
+                  onCustomVertexChange={(idx, pt) => {
+                    const next = [...geometry.points];
+                    next[idx] = pt;
+                    setCustomPoints(next);
+                  }}
+                />
               ) : (
                 <SlabLayout dimensions={dimensions} material={selectedMaterial} metric={metric} />
               )

@@ -38,8 +38,10 @@ public class Job : IValidatableObject
     public double? DepthInches { get; set; }
 
     [Required]
-    [RegularExpression("^(Rectangle|L|U)$")]
+    [RegularExpression("^(Rectangle|L|U|Custom)$")]
     public string Shape { get; set; } = "Rectangle";
+
+    public string? CustomPointsJson { get; set; }
 
     [Range(0.01, 12000)]
     public double? LeftReturnInches { get; set; }
@@ -57,10 +59,10 @@ public class Job : IValidatableObject
     [RegularExpression("^(Eased|Bevel|Bullnose)$")]
     public string EdgeFinish { get; set; } = "Eased";
 
-    [Range(0, 255)]
+    [Range(0, int.MaxValue)]
     public int ExposedEdgeMask { get; set; }
 
-    [Range(0, 255)]
+    [Range(0, int.MaxValue)]
     public int RoundedCornerMask { get; set; }
 
     [Range(0.25, 24)]
@@ -79,34 +81,71 @@ public class Job : IValidatableObject
     [Range(0.01, 12000)]
     public double? SinkOffsetInches { get; set; }
 
+    [Range(0.01, 12000)]
+    public double? SinkOffsetYInches { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (LengthInches.HasValue != DepthInches.HasValue)
             yield return new ValidationResult("Provide both length and depth, or leave both unset for a legacy job.", [nameof(LengthInches), nameof(DepthInches)]);
         if (string.IsNullOrWhiteSpace(CustomerName))
             yield return new ValidationResult("Customer name must not be blank.", [nameof(CustomerName)]);
-        if (SinkType == "None" && (SinkWidthInches.HasValue || SinkDepthInches.HasValue || SinkOffsetInches.HasValue))
+        if (SinkType == "None" && (SinkWidthInches.HasValue || SinkDepthInches.HasValue || SinkOffsetInches.HasValue || SinkOffsetYInches.HasValue))
             yield return new ValidationResult("Clear sink dimensions when no cutout is selected.", [nameof(SinkType)]);
         if (SinkType is "Drop-in" or "Undermount")
         {
             if (!LengthInches.HasValue || !DepthInches.HasValue || !SinkWidthInches.HasValue || !SinkDepthInches.HasValue || !SinkOffsetInches.HasValue)
                 yield return new ValidationResult("Provide countertop measurements, cutout width/depth, and left offset.", [nameof(SinkType)]);
-            else if (SinkOffsetInches < 1 || SinkOffsetInches + SinkWidthInches > LengthInches - 1 || SinkDepthInches > DepthInches - 2)
-                yield return new ValidationResult("Keep at least 1 inch around the sink cutout in the top run.", [nameof(SinkOffsetInches)]);
+            else
+            {
+                double sinkY = SinkOffsetYInches ?? (DepthInches.Value - SinkDepthInches.Value) / 2.0;
+                double lw = LeftLegWidthInches ?? DepthInches.Value;
+                double rw = RightLegWidthInches ?? DepthInches.Value;
+                bool inBoundsX = SinkOffsetInches >= 1 && SinkOffsetInches + SinkWidthInches <= LengthInches - 1;
+                bool inTop = sinkY >= 1 && sinkY + SinkDepthInches <= DepthInches - 1;
+                bool inLeftLeg = Shape is "L" or "U" && LeftReturnInches.HasValue && sinkY >= 1 && SinkOffsetInches + SinkWidthInches <= lw - 1 && sinkY + SinkDepthInches <= LeftReturnInches - 1;
+                bool inRightLeg = Shape == "U" && RightReturnInches.HasValue && sinkY >= 1 && SinkOffsetInches >= LengthInches - rw + 1 && sinkY + SinkDepthInches <= RightReturnInches - 1;
+                if (Shape != "Custom" && (!inBoundsX || (!inTop && !inLeftLeg && !inRightLeg)))
+                    yield return new ValidationResult("Keep at least 1 inch around the sink cutout inside the countertop.", [nameof(SinkOffsetInches)]);
+            }
         }
         int edgeCount = Shape == "U" ? 8 : Shape == "L" ? 6 : 4;
-        if (ExposedEdgeMask >= (1 << edgeCount))
+        if (Shape == "Custom")
+        {
+            if (string.IsNullOrWhiteSpace(CustomPointsJson))
+                yield return new ValidationResult("Draw at least 3 points for a custom countertop.", [nameof(CustomPointsJson)]);
+            else
+            {
+                List<double[]>? parsed = null;
+                try { parsed = System.Text.Json.JsonSerializer.Deserialize<List<double[]>>(CustomPointsJson); }
+                catch { parsed = null; }
+                if (parsed is null || parsed.Count < 3 || parsed.Any(p => p.Length != 2 || !double.IsFinite(p[0]) || !double.IsFinite(p[1])))
+                    yield return new ValidationResult("Custom countertop requires at least 3 valid [x, y] points.", [nameof(CustomPointsJson)]);
+                else
+                    edgeCount = parsed.Count;
+            }
+        }
+        if (ExposedEdgeMask >= (1 << Math.Min(edgeCount, 30)))
             yield return new ValidationResult("Selected edges do not belong to this shape.", [nameof(ExposedEdgeMask)]);
         if (!LengthInches.HasValue && ExposedEdgeMask != 0)
             yield return new ValidationResult("Provide measurements before selecting exposed edges.", [nameof(ExposedEdgeMask)]);
         // Vertex order matches the frontend polygon. Concave inside vertices are ineligible.
-        int outsideCornerMask = Shape == "U" ? 207 : Shape == "L" ? 55 : 15;
-        if ((RoundedCornerMask & ~outsideCornerMask) != 0)
-            yield return new ValidationResult("Only outside corners belonging to this shape can be upgraded.", [nameof(RoundedCornerMask)]);
+        if (Shape != "Custom")
+        {
+            int outsideCornerMask = Shape == "U" ? 207 : Shape == "L" ? 55 : 15;
+            if ((RoundedCornerMask & ~outsideCornerMask) != 0)
+                yield return new ValidationResult("Only outside corners belonging to this shape can be upgraded.", [nameof(RoundedCornerMask)]);
+        }
+        else if (RoundedCornerMask >= (1 << Math.Min(edgeCount, 30)))
+        {
+            yield return new ValidationResult("Selected corners do not belong to this shape.", [nameof(RoundedCornerMask)]);
+        }
         if (!LengthInches.HasValue && RoundedCornerMask != 0)
             yield return new ValidationResult("Provide measurements before selecting corners.", [nameof(RoundedCornerMask)]);
         if (Shape == "Rectangle" && (LeftReturnInches.HasValue || RightReturnInches.HasValue || LeftLegWidthInches.HasValue || RightLegWidthInches.HasValue))
             yield return new ValidationResult("Rectangle jobs must not have returns or leg widths.", [nameof(Shape)]);
+        if (Shape == "Custom" && (LeftReturnInches.HasValue || RightReturnInches.HasValue || LeftLegWidthInches.HasValue || RightLegWidthInches.HasValue))
+            yield return new ValidationResult("Custom jobs must not have L/U return fields.", [nameof(Shape)]);
         if (Shape is "L" or "U")
         {
             if (!LengthInches.HasValue || !DepthInches.HasValue || !LeftReturnInches.HasValue)

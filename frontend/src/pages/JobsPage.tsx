@@ -255,6 +255,7 @@ export function JobsPage() {
                         <option value="Rectangle">Rectangle</option>
                         <option value="L">L-shape</option>
                         <option value="U">U-shape</option>
+                        <option value="Custom">Custom</option>
                       </select>
                     </label>
                     <label>
@@ -319,8 +320,8 @@ export function JobsPage() {
                   const updated = displayDate(job.updatedDate);
                   const created = displayDate(job.createdDate);
                   const dateLabel = updated ?? created;
-                  const shapeName = ['Rectangle', 'L', 'U'].includes(job.shape)
-                    ? (job.shape === 'Rectangle' ? 'Rectangle' : `${job.shape}-shape`)
+                  const shapeName = ['Rectangle', 'L', 'U', 'Custom'].includes(job.shape)
+                    ? (job.shape === 'Rectangle' || job.shape === 'Custom' ? job.shape : `${job.shape}-shape`)
                     : 'Shape not saved';
                   const validMaterial = materials.some(m => m.name === job.material);
                   const validQuality = ['Budget', 'Mid-range', 'Premium'].includes(job.quality);
