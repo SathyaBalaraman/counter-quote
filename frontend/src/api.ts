@@ -19,8 +19,12 @@ export interface Job {
   rightLegWidthInches?: number | null;
   edgeFinish: 'Eased' | 'Bevel' | 'Bullnose';
   exposedEdgeMask: number;
+  backsplashMask?: number;
   roundedCornerMask: number;
   cornerRadiusInches?: number | null;
+  includeTemplate?: boolean;
+  discountPercent?: number;
+  gstPercent?: number;
   sinkType: 'None' | 'Drop-in' | 'Undermount';
   sinkWidthInches: number | null;
   sinkDepthInches: number | null;

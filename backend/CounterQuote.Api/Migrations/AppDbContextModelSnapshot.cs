@@ -23,6 +23,9 @@ namespace CounterQuote.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("BacksplashMask")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double?>("CornerRadiusInches")
                         .HasColumnType("REAL");
 
@@ -39,6 +42,9 @@ namespace CounterQuote.Api.Migrations
                     b.Property<double?>("DepthInches")
                         .HasColumnType("REAL");
 
+                    b.Property<double>("DiscountPercent")
+                        .HasColumnType("REAL");
+
                     b.Property<string>("EdgeFinish")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -49,6 +55,12 @@ namespace CounterQuote.Api.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ExposedEdgeMask")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("GstPercent")
+                        .HasColumnType("REAL");
+
+                    b.Property<bool>("IncludeTemplate")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("InstallationArea")

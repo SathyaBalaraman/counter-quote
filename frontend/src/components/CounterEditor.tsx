@@ -24,10 +24,10 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
   const [jobNotes, setJobNotes] = useState(job?.jobNotes ?? '');
   const [metric, setMetric] = useState(false);
   const [viewMode, setViewMode] = useState<'plan' | 'slab' | 'quote'>('plan');
-  const [backsplashMask, setBacksplashMask] = useState(0);
-  const [includeTemplate, setIncludeTemplate] = useState(false);
-  const [discountPercent, setDiscountPercent] = useState('0');
-  const [gstPercent, setGstPercent] = useState('0');
+  const [backsplashMask, setBacksplashMask] = useState(job?.backsplashMask ?? 0);
+  const [includeTemplate, setIncludeTemplate] = useState(job?.includeTemplate ?? false);
+  const [discountPercent, setDiscountPercent] = useState(String(job?.discountPercent ?? 0));
+  const [gstPercent, setGstPercent] = useState(String(job?.gstPercent ?? 0));
   const [material, setMaterial] = useState(job?.material ?? '');
   const catalogue = useQuery({ queryKey: ['materials'], queryFn: getMaterials });
   const selectedMaterial = job ? material : material || catalogue.data?.[0]?.name || '';
@@ -59,7 +59,7 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
     equalLegDepth,
     leftLegWidth: (shape === 'L' || shape === 'U') && !equalLegDepth ? leftLegWidth : null,
     rightLegWidth: shape === 'U' && !equalLegDepth ? rightLegWidth : null,
-    edgeFinish, exposedEdgeMask, roundedCornerMask, cornerRadius: roundedCornerMask ? cornerRadius : null, sinkType,
+    edgeFinish, exposedEdgeMask, backsplashMask, roundedCornerMask, cornerRadius: roundedCornerMask ? cornerRadius : null, includeTemplate, discountPercent, gstPercent, sinkType,
     sinkWidth: sinkType !== 'None' ? sinkWidth : null, sinkDepth: sinkType !== 'None' ? sinkDepth : null,
     sinkOffset: sinkType !== 'None' ? sinkOffset : null, sinkOffsetY: sinkType !== 'None' ? sinkOffsetY : null });
   const [baseline, setBaseline] = useState(snapshot);
@@ -168,7 +168,7 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
   const effectiveCornerRadius = Number.isFinite(parsedCornerRadius) && parsedCornerRadius >= 0.25 && parsedCornerRadius <= 24 ? parsedCornerRadius : 1.5;
   const customBoundsWidth = shape === 'Custom' && geometry ? geometry.width : lengthInches;
   const customBoundsHeight = shape === 'Custom' && geometry ? geometry.height : depthInches;
-  const currentDesign = (): NewJob => ({ customerName: customerName.trim(), projectLocation: projectLocation.trim(), installationArea, jobNotes: jobNotes.trim(), material: selectedMaterial, quality, shape, customPointsJson: shape === 'Custom' ? JSON.stringify(normalizePolygon(customPoints)) : null, lengthInches: customBoundsWidth, depthInches: customBoundsHeight, leftReturnInches, rightReturnInches, leftLegWidthInches, rightLegWidthInches, edgeFinish, exposedEdgeMask, roundedCornerMask, cornerRadiusInches: roundedCornerMask ? effectiveCornerRadius : null, sinkType, sinkWidthInches: sink.width, sinkDepthInches: sink.depth, sinkOffsetInches: sink.offset, sinkOffsetYInches: sink.offsetY ?? null, estimatedPrice: total });
+  const currentDesign = (): NewJob => ({ customerName: customerName.trim(), projectLocation: projectLocation.trim(), installationArea, jobNotes: jobNotes.trim(), material: selectedMaterial, quality, shape, customPointsJson: shape === 'Custom' ? JSON.stringify(normalizePolygon(customPoints)) : null, lengthInches: customBoundsWidth, depthInches: customBoundsHeight, leftReturnInches, rightReturnInches, leftLegWidthInches, rightLegWidthInches, edgeFinish, exposedEdgeMask, backsplashMask, roundedCornerMask, cornerRadiusInches: roundedCornerMask ? effectiveCornerRadius : null, includeTemplate, discountPercent: quoteExtras.discountPercent, gstPercent: quoteExtras.gstPercent, sinkType, sinkWidthInches: sink.width, sinkDepthInches: sink.depth, sinkOffsetInches: sink.offset, sinkOffsetYInches: sink.offsetY ?? null, estimatedPrice: total });
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (estimate && materialValid && customerName.trim() && (shape === 'Custom' ? Boolean(geometry) : (lengthInches !== null && depthInches !== null))) {

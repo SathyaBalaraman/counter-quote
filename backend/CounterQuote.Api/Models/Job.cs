@@ -63,7 +63,18 @@ public class Job : IValidatableObject
     public int ExposedEdgeMask { get; set; }
 
     [Range(0, int.MaxValue)]
+    public int BacksplashMask { get; set; }
+
+    [Range(0, int.MaxValue)]
     public int RoundedCornerMask { get; set; }
+
+    public bool IncludeTemplate { get; set; }
+
+    [Range(0, 100)]
+    public double DiscountPercent { get; set; }
+
+    [Range(0, 100)]
+    public double GstPercent { get; set; }
 
     [Range(0.25, 24)]
     public double? CornerRadiusInches { get; set; }
@@ -107,6 +118,14 @@ public class Job : IValidatableObject
                 bool inRightLeg = Shape == "U" && RightReturnInches.HasValue && sinkY >= 1 && SinkOffsetInches >= LengthInches - rw + 1 && sinkY + SinkDepthInches <= RightReturnInches - 1;
                 if (Shape != "Custom" && (!inBoundsX || (!inTop && !inLeftLeg && !inRightLeg)))
                     yield return new ValidationResult("Keep at least 1 inch around the sink cutout inside the countertop.", [nameof(SinkOffsetInches)]);
+                if (Shape == "Custom" && !string.IsNullOrWhiteSpace(CustomPointsJson))
+                {
+                    List<double[]>? pts = null;
+                    try { pts = System.Text.Json.JsonSerializer.Deserialize<List<double[]>>(CustomPointsJson); }
+                    catch { pts = null; }
+                    if (pts is { Count: >= 3 } && !SinkFitsPolygon(SinkOffsetInches.Value, sinkY, SinkWidthInches.Value, SinkDepthInches.Value, pts))
+                        yield return new ValidationResult("Keep the sink cutout inside the custom countertop.", [nameof(SinkOffsetInches)]);
+                }
             }
         }
         int edgeCount = Shape == "U" ? 8 : Shape == "L" ? 6 : 4;
@@ -127,8 +146,10 @@ public class Job : IValidatableObject
         }
         if (ExposedEdgeMask >= (1 << Math.Min(edgeCount, 30)))
             yield return new ValidationResult("Selected edges do not belong to this shape.", [nameof(ExposedEdgeMask)]);
-        if (!LengthInches.HasValue && ExposedEdgeMask != 0)
-            yield return new ValidationResult("Provide measurements before selecting exposed edges.", [nameof(ExposedEdgeMask)]);
+        if (BacksplashMask >= (1 << Math.Min(edgeCount, 30)))
+            yield return new ValidationResult("Selected backsplash edges do not belong to this shape.", [nameof(BacksplashMask)]);
+        if (!LengthInches.HasValue && (ExposedEdgeMask != 0 || BacksplashMask != 0))
+            yield return new ValidationResult("Provide measurements before selecting edges.", [nameof(ExposedEdgeMask)]);
         // Vertex order matches the frontend polygon. Concave inside vertices are ineligible.
         if (Shape != "Custom")
         {
@@ -164,4 +185,33 @@ public class Job : IValidatableObject
     }
 
     public DateTime CreatedDate { get; set; }
+
+    private static bool SinkFitsPolygon(double ox, double oy, double w, double h, List<double[]> polygon)
+    {
+        double[][] samples =
+        [
+            [ox, oy],
+            [ox + w, oy],
+            [ox, oy + h],
+            [ox + w, oy + h],
+            [ox + w / 2, oy],
+            [ox + w / 2, oy + h],
+            [ox, oy + h / 2],
+            [ox + w, oy + h / 2],
+        ];
+        return samples.All(p => PointInPolygon(p[0], p[1], polygon));
+    }
+
+    private static bool PointInPolygon(double px, double py, List<double[]> polygon)
+    {
+        bool inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+        {
+            double xi = polygon[i][0], yi = polygon[i][1];
+            double xj = polygon[j][0], yj = polygon[j][1];
+            bool intersect = (yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi;
+            if (intersect) inside = !inside;
+        }
+        return inside;
+    }
 }

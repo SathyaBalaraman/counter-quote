@@ -296,9 +296,9 @@ async function openSettings(page, title) {
   await test('Jobs empty state and recovery action', async () => {
     await page.route('**/api/jobs', route => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Your first quote starts here' })).toBeVisible();
-    await page.getByRole('link', { name: 'Create your first job' }).click();
-    await expect(total(page)).toHaveText(money(2200));
+    await expect(page.getByRole('heading', { name: 'No jobs yet' })).toBeVisible();
+    await page.locator('.empty-state').getByRole('link', { name: '+ Create job' }).click();
+    await expect(page.locator('.live-quote-total')).toHaveText(money(2200));
   }, page);
   await context.close();
   ({ context, page } = await fresh(browser));

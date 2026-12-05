@@ -15,7 +15,12 @@ export function summarizeJob(job: Job, materials: Material[]): JobSummary {
   const validCorners = outsideCorners(geometry.points).reduce((mask, corner) => mask | (1 << corner.index), 0);
   if (!Number.isInteger(job.exposedEdgeMask) || job.exposedEdgeMask < 0 || job.exposedEdgeMask >= (1 << geometry.points.length) || !Number.isInteger(job.roundedCornerMask) || job.roundedCornerMask < 0 || (job.roundedCornerMask & ~validCorners) !== 0 || sinkError({ type: job.sinkType, width: job.sinkWidthInches, depth: job.sinkDepthInches, offset: job.sinkOffsetInches, offsetY: job.sinkOffsetYInches ?? null }, dimensions)) return { ...empty, geometry, issue: 'Review price options' };
   if (typeof job.estimatedPrice === 'number' && Number.isFinite(job.estimatedPrice) && job.estimatedPrice > 0) return { geometry, price: job.estimatedPrice, priceKind: 'saved', issue: null };
-  const quote = quoteCounter(dimensions, job.quality, job.edgeFinish, job.exposedEdgeMask, job.roundedCornerMask, job.sinkType);
+  const quote = quoteCounter(dimensions, job.quality, job.edgeFinish, job.exposedEdgeMask, job.roundedCornerMask, job.sinkType, {
+    backsplashMask: job.backsplashMask ?? 0,
+    includeTemplate: job.includeTemplate ?? false,
+    discountPercent: job.discountPercent ?? 0,
+    gstPercent: job.gstPercent ?? 0,
+  });
   return { geometry, price: quote.total, priceKind: 'current', issue: null };
 }
 export type JobStatus = 'quoted' | 'draft';

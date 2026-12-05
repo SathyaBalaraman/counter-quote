@@ -110,7 +110,17 @@ export function JobsPage() {
     setExportError(null);
     try {
       const { downloadEstimatePdf } = await import('../estimatePdf');
-      await downloadEstimatePdf({ job, jobId: job.id, draft: false });
+      await downloadEstimatePdf({
+        job,
+        jobId: job.id,
+        draft: false,
+        extras: {
+          backsplashMask: job.backsplashMask ?? 0,
+          includeTemplate: job.includeTemplate ?? false,
+          discountPercent: job.discountPercent ?? 0,
+          gstPercent: job.gstPercent ?? 0,
+        },
+      });
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'PDF download failed. Please try again.');
     } finally {

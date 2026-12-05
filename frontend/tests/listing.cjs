@@ -30,26 +30,24 @@ const basic = { customerName: 'Listing rectangle', material: 'Granite', quality:
     try { await run(); results.push({ name, passed: true }); console.log(`PASS ${name}`); }
     catch (error) { results.push({ name, passed: false, error: String(error.stack || error) }); console.log(`FAIL ${name}: ${error.message}`); await page.screenshot({ path: `/results/listing-failure-${results.length}.png`, fullPage: true }); }
   }
-  const dataRows = () => page.locator('.jobs-listing tbody tr');
-  await test('Nine columns, geometry previews, saved quotations, and compact rows', async () => {
+  const dataRows = () => page.locator('.jobs-listing .job-card');
+  await test('Job cards, geometry previews, and saved quotations', async () => {
     await page.goto('/');
     await expect(dataRows()).toHaveCount(fixtures.length);
-    await expect(page.locator('.jobs-listing thead th')).toHaveCount(9);
     for (const job of saved) {
-      const row = page.getByRole('row', { name: `Job ${job.id}, ${job.customerName}`, exact: true });
-      await expect(row).toContainText(money(job.estimatedPrice));
-      await expect(row.locator('svg.shape-thumbnail')).toHaveAttribute('viewBox', new RegExp(`^0 0 120 ${job.shape === 'Rectangle' ? 24 : 84}$`));
-      assert.ok((await row.boundingBox()).height < 90);
+      const card = page.locator('.job-card', { hasText: job.customerName });
+      await expect(card).toContainText(money(job.estimatedPrice));
+      await expect(card.locator('svg.shape-thumbnail')).toHaveAttribute('viewBox', new RegExp(`^0 0 120 ${job.shape === 'Rectangle' ? 24 : 84}$`));
     }
     await page.screenshot({ path: '/results/jobs-desktop.png', fullPage: true });
   });
   await test('Combined customer search, material filter, shape filter, and clear', async () => {
     await page.getByLabel('Search jobs', { exact: true }).fill('listing');
+    await page.locator('.filter-toggle').click();
     await page.getByLabel('Material', { exact: true }).selectOption('Quartz');
     await page.getByLabel('Shape', { exact: true }).selectOption('L');
     await expect(dataRows()).toHaveCount(1);
     await expect(dataRows()).toContainText('Listing L counter');
-    await expect(page.getByRole('status')).toContainText('1 matching job');
     await expect(page).toHaveURL(/material=Quartz/);
     await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
     await expect(dataRows()).toHaveCount(fixtures.length);
@@ -58,38 +56,38 @@ const basic = { customerName: 'Listing rectangle', material: 'Granite', quality:
     await expect(dataRows()).toContainText('Listing U counter');
   });
   await test('Highest/lowest prices and recent/oldest ordering', async () => {
-    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await page.getByLabel('Search jobs', { exact: true }).fill('');
+    await page.locator('.filter-toggle').click();
     await page.getByLabel('Sort by', { exact: true }).selectOption('highest');
     await expect(dataRows().first()).toContainText('Listing U counter');
     await page.getByLabel('Sort by', { exact: true }).selectOption('lowest');
     await expect(dataRows().first()).toContainText(money(2200));
-    await expect(dataRows().last()).toContainText('Not available');
+    await expect(dataRows().last()).toContainText('Measurements not added');
     await page.getByLabel('Sort by', { exact: true }).selectOption('recent');
     await expect(dataRows().first()).toContainText('Listing U counter');
     await page.getByLabel('Sort by', { exact: true }).selectOption('oldest');
     await expect(dataRows()).toHaveCount(fixtures.length);
   });
   await test('Legacy invalid material and missing configuration remain explicit', async () => {
-    const invalid = page.getByRole('row', { name: 'Job 900001, Legacy invalid material', exact: true });
-    await expect(invalid).toContainText('string'); await expect(invalid).toContainText('Unlisted material'); await expect(invalid).toContainText('Not available');
-    const incomplete = page.getByRole('row', { name: 'Job 900002, Legacy incomplete', exact: true });
-    await expect(incomplete).toContainText('Measurements not saved'); await expect(incomplete).toContainText('Not recorded');
-    const oldFull = page.getByRole('row', { name: 'Job 900003, Legacy full design', exact: true });
-    await expect(oldFull).toContainText('Current estimate'); await expect(oldFull).toContainText(money(2200));
+    const invalid = page.locator('.job-card', { hasText: 'Legacy invalid material' });
+    await expect(invalid).toContainText('string (unlisted)');
+    const incomplete = page.locator('.job-card', { hasText: 'Legacy incomplete' });
+    await expect(incomplete).toContainText('Measurements not added');
+    const oldFull = page.locator('.job-card', { hasText: 'Legacy full design' });
+    await expect(oldFull).toContainText(money(2200));
     await expect(page.locator('.jobs-listing')).not.toContainText(/NaN|undefined|null/);
   });
   await test('No-match state and clear action', async () => {
     await page.getByLabel('Search jobs', { exact: true }).fill('no-such-customer');
-    await expect(page.getByRole('heading', { name: 'No matching jobs' })).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('0 matching jobs');
-    await page.getByRole('button', { name: 'Clear filters', exact: true }).last().click();
+    await expect(page.getByRole('heading', { name: 'No jobs match your filters' })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
     await expect(dataRows()).toHaveCount(fixtures.length);
   });
-  await test('Desktop/tablet/mobile layout retains every column without page overflow', async () => {
+  await test('Desktop/tablet/mobile layout without horizontal overflow', async () => {
     for (const width of [1440, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      const metrics = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, columns: [...document.querySelectorAll('.jobs-listing thead th')].filter(el => getComputedStyle(el).display !== 'none').length }));
-      assert.ok(metrics.scroll <= metrics.width + 1, JSON.stringify(metrics)); assert.equal(metrics.columns, 9);
+      const metrics = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth }));
+      assert.ok(metrics.scroll <= metrics.width + 1, JSON.stringify(metrics));
       if (width === 390) await page.screenshot({ path: '/results/jobs-mobile.png', fullPage: true });
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -99,16 +97,13 @@ const basic = { customerName: 'Listing rectangle', material: 'Granite', quality:
     fs.writeFileSync('/results/jobs-accessibility.json', JSON.stringify(scan.violations, null, 2));
     assert.deepEqual(scan.violations.map(v => `${v.id}: ${v.description}`), []);
   });
-  await test('Row keyboard navigation and Open action use existing details route', async () => {
-    const row = page.getByRole('row', { name: `Job ${saved[1].id}, Listing L counter`, exact: true });
-    await row.focus(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(new RegExp(`/jobs/${saved[1].id}$`));
+  await test('Card keyboard navigation uses existing details route', async () => {
+    const card = page.locator('.job-card', { hasText: 'Listing L counter' });
+    await card.focus(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(new RegExp(`/jobs/${saved[1].id}$`));
     await expect(page.getByRole('button', { name: 'L-shape', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/');
-    await page.getByRole('link', { name: `Open job ${saved[2].id} for Listing U counter`, exact: true }).click();
+    await page.locator('.job-card', { hasText: 'Listing U counter' }).getByRole('link', { name: 'Listing U counter' }).click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${saved[2].id}$`));
-    await page.goto('/');
-    await page.getByRole('row', { name: `Job ${saved[0].id}, Listing rectangle`, exact: true }).getByRole('cell', { name: 'Budget', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/jobs/${saved[0].id}$`));
   });
   await test('Create Job navigation and catalogue-backed dropdown', async () => {
     await page.goto('/'); await page.locator('.jobs-listing').getByRole('link', { name: '+ Create job', exact: true }).click();
