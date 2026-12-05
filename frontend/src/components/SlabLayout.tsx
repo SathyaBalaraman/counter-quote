@@ -1,10 +1,17 @@
-import { fromInches, slabLayout, type CounterDimensions } from '../rectangleQuote';
+import { useState } from 'react';
+import { fromInches, normalizePolygon, slabLayout, type CounterDimensions } from '../rectangleQuote';
 
 type Props = {
   dimensions: CounterDimensions;
   material: string;
   metric: boolean;
 };
+
+const SLAB_PRESETS = [
+  { id: 'standard', label: 'Standard (120" × 72")', width: 120, height: 72 },
+  { id: 'quartz', label: 'Quartz (120" × 63")', width: 120, height: 63 },
+  { id: 'jumbo', label: 'Jumbo (130" × 78")', width: 130, height: 78 },
+] as const;
 
 function slabTone(material: string) {
   const key = material.toLocaleLowerCase();
@@ -15,8 +22,14 @@ function slabTone(material: string) {
 }
 
 export function SlabLayout({ dimensions, material, metric }: Props) {
-  const layout = slabLayout(dimensions);
+  const [presetId, setPresetId] = useState<string>('standard');
+  const preset = SLAB_PRESETS.find(p => p.id === presetId) ?? SLAB_PRESETS[0];
+  const layout = slabLayout(dimensions, preset.width, preset.height);
   const tone = slabTone(material);
+  const customPoly = dimensions.shape === 'Custom' && dimensions.customPoints?.length
+    ? normalizePolygon(dimensions.customPoints)
+    : null;
+
   const label = (inches: number) => {
     if (metric) return `${(inches * 0.0254).toLocaleString('en-IN', { maximumFractionDigits: 2 })} m`;
     const m = fromInches(inches);
@@ -25,6 +38,17 @@ export function SlabLayout({ dimensions, material, metric }: Props) {
 
   return (
     <div className="slab-layout">
+      <div className="slab-preset-bar">
+        <label>
+          <span>Slab size</span>
+          <select value={presetId} onChange={e => setPresetId(e.target.value)} aria-label="Slab size">
+            {SLAB_PRESETS.map(p => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
       <div className="slab-stats">
         <div>
           <span>Slabs needed</span>
@@ -66,16 +90,26 @@ export function SlabLayout({ dimensions, material, metric }: Props) {
               <rect x="0" y="0" width={layout.slabWidth} height={layout.slabHeight} fill={`url(#vein-${slabIndex})`} />
               {pieces.map((piece, idx) => (
                 <g key={idx}>
-                  <rect
-                    x={piece.x}
-                    y={piece.y}
-                    width={piece.width}
-                    height={piece.height}
-                    fill="#deedd9"
-                    fillOpacity="0.86"
-                    stroke="#145b37"
-                    strokeWidth="0.9"
-                  />
+                  {customPoly && piece.label === 'Custom top' && !piece.rotated ? (
+                    <polygon
+                      points={customPoly.map(([px, py]) => `${piece.x + px},${piece.y + py}`).join(' ')}
+                      fill="#deedd9"
+                      fillOpacity="0.86"
+                      stroke="#145b37"
+                      strokeWidth="0.9"
+                    />
+                  ) : (
+                    <rect
+                      x={piece.x}
+                      y={piece.y}
+                      width={piece.width}
+                      height={piece.height}
+                      fill="#deedd9"
+                      fillOpacity="0.86"
+                      stroke="#145b37"
+                      strokeWidth="0.9"
+                    />
+                  )}
                   {piece.width >= 16 && piece.height >= 10 && (
                     <>
                       <text

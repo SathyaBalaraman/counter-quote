@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { deleteJob, getJobs, getMaterials, type Job } from '../api';
+import { createJob, deleteJob, getJobs, getMaterials, type Job } from '../api';
 import { filterAndSortJobs, jobStatus, summarizeJob } from '../jobListing';
 import { formatINR } from '../rectangleQuote';
 
@@ -51,6 +51,19 @@ export function JobsPage() {
     mutationFn: (id: number) => deleteJob(id),
     onSuccess: async () => {
       setJobToDelete(null);
+      await queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+
+  const duplicateMutation = useMutation({
+    mutationFn: (source: Job) => {
+      const { id: _id, createdDate: _created, updatedDate: _updated, ...rest } = source;
+      return createJob({
+        ...rest,
+        customerName: `${source.customerName || 'Job'} (Copy)`.slice(0, 200),
+      });
+    },
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['jobs'] });
     },
   });
@@ -446,6 +459,18 @@ export function JobsPage() {
                               {exportingJobId === job.id ? 'Preparing...' : 'PDF'}
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="card-action-button"
+                            disabled={duplicateMutation.isPending}
+                            aria-label={`Duplicate job ${job.id} (${job.customerName || 'Unnamed customer'})`}
+                            onClick={event => {
+                              event.stopPropagation();
+                              duplicateMutation.mutate(job);
+                            }}
+                          >
+                            Duplicate
+                          </button>
                           <button
                             type="button"
                             className="delete-job-button"

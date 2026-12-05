@@ -25,7 +25,7 @@ export interface Job {
   includeTemplate?: boolean;
   discountPercent?: number;
   gstPercent?: number;
-  sinkType: 'None' | 'Drop-in' | 'Undermount';
+  sinkType: 'None' | 'Drop-in' | 'Undermount' | 'Cooktop';
   sinkWidthInches: number | null;
   sinkDepthInches: number | null;
   sinkOffsetInches: number | null;

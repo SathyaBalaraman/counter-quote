@@ -9,7 +9,7 @@ export type Measurement = { feet: string; inches: string };
 export type Shape = 'Rectangle' | 'L' | 'U' | 'Custom';
 export const edgeRates = { Eased: 0, Bevel: 50, Bullnose: 100 };
 export type EdgeFinish = keyof typeof edgeRates;
-export const sinkRates = { None: 0, 'Drop-in': 500, Undermount: 1000 };
+export const sinkRates = { None: 0, 'Drop-in': 500, Undermount: 1000, Cooktop: 1500 };
 export type SinkType = keyof typeof sinkRates;
 export type SinkDesign = { type: SinkType; width: number | null; depth: number | null; offset: number | null; offsetY?: number | null };
 export function sinkError(sink: SinkDesign, counterWidthOrDimensions: number | CounterDimensions, counterDepth?: number): string | null {

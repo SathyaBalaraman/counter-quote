@@ -80,7 +80,7 @@ public class Job : IValidatableObject
     public double? CornerRadiusInches { get; set; }
 
     [Required]
-    [RegularExpression("^(None|Drop-in|Undermount)$")]
+    [RegularExpression("^(None|Drop-in|Undermount|Cooktop)$")]
     public string SinkType { get; set; } = "None";
 
     [Range(0.01, 12000)]
@@ -103,7 +103,7 @@ public class Job : IValidatableObject
             yield return new ValidationResult("Customer name must not be blank.", [nameof(CustomerName)]);
         if (SinkType == "None" && (SinkWidthInches.HasValue || SinkDepthInches.HasValue || SinkOffsetInches.HasValue || SinkOffsetYInches.HasValue))
             yield return new ValidationResult("Clear sink dimensions when no cutout is selected.", [nameof(SinkType)]);
-        if (SinkType is "Drop-in" or "Undermount")
+        if (SinkType is "Drop-in" or "Undermount" or "Cooktop")
         {
             if (!LengthInches.HasValue || !DepthInches.HasValue || !SinkWidthInches.HasValue || !SinkDepthInches.HasValue || !SinkOffsetInches.HasValue)
                 yield return new ValidationResult("Provide countertop measurements, cutout width/depth, and left offset.", [nameof(SinkType)]);
