@@ -56,13 +56,36 @@ export function JobsPage() {
   });
 
   const duplicateMutation = useMutation({
-    mutationFn: (source: Job) => {
-      const { id: _id, createdDate: _created, updatedDate: _updated, ...rest } = source;
-      return createJob({
-        ...rest,
-        customerName: `${source.customerName || 'Job'} (Copy)`.slice(0, 200),
-      });
-    },
+    mutationFn: (source: Job) => createJob({
+      customerName: `${source.customerName || 'Job'} (Copy)`.slice(0, 200),
+      projectLocation: source.projectLocation,
+      installationArea: source.installationArea,
+      jobNotes: source.jobNotes,
+      material: source.material,
+      estimatedPrice: source.estimatedPrice ?? null,
+      quality: source.quality,
+      lengthInches: source.lengthInches,
+      depthInches: source.depthInches,
+      shape: source.shape,
+      customPointsJson: source.customPointsJson ?? null,
+      leftReturnInches: source.leftReturnInches,
+      rightReturnInches: source.rightReturnInches,
+      leftLegWidthInches: source.leftLegWidthInches ?? null,
+      rightLegWidthInches: source.rightLegWidthInches ?? null,
+      edgeFinish: source.edgeFinish,
+      exposedEdgeMask: source.exposedEdgeMask,
+      backsplashMask: source.backsplashMask ?? 0,
+      roundedCornerMask: source.roundedCornerMask,
+      cornerRadiusInches: source.cornerRadiusInches ?? null,
+      includeTemplate: source.includeTemplate ?? false,
+      discountPercent: source.discountPercent ?? 0,
+      gstPercent: source.gstPercent ?? 0,
+      sinkType: source.sinkType,
+      sinkWidthInches: source.sinkWidthInches,
+      sinkDepthInches: source.sinkDepthInches,
+      sinkOffsetInches: source.sinkOffsetInches,
+      sinkOffsetYInches: source.sinkOffsetYInches ?? null,
+    }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['jobs'] });
     },
@@ -309,11 +332,11 @@ export function JobsPage() {
             </div>
           </div>
 
-          {exportError && (
-            <div className="errors" role="alert">
-              {exportError}
-            </div>
-          )}
+            {(exportError || duplicateMutation.error) && (
+              <div className="errors" role="alert">
+                {exportError || duplicateMutation.error?.message}
+              </div>
+            )}
 
           {rows.length === 0 ? (
             <section className="empty-state state-card">
@@ -466,6 +489,8 @@ export function JobsPage() {
                             aria-label={`Duplicate job ${job.id} (${job.customerName || 'Unnamed customer'})`}
                             onClick={event => {
                               event.stopPropagation();
+                              setExportError(null);
+                              duplicateMutation.reset();
                               duplicateMutation.mutate(job);
                             }}
                           >
