@@ -572,8 +572,8 @@ export function CounterPlan({
             />
             <text
               className={selected ? 'corner-number is-selected' : 'corner-number'}
-              x={cx + 12}
-              y={cy + (corner.point[1] === 0 ? -10 : 20)}
+              x={cx + (corner.outside ? 12 : 10)}
+              y={cy + (corner.outside ? (corner.point[1] === 0 ? -10 : 20) : 18)}
             >
               {selected ? `C${corner.index + 1} (R${metric ? label(cornerRadius) : `${cornerRadius}"`})` : `C${corner.index + 1}`}
             </text>

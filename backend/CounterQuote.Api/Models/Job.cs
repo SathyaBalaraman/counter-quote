@@ -150,14 +150,7 @@ public class Job : IValidatableObject
             yield return new ValidationResult("Selected backsplash edges do not belong to this shape.", [nameof(BacksplashMask)]);
         if (!LengthInches.HasValue && (ExposedEdgeMask != 0 || BacksplashMask != 0))
             yield return new ValidationResult("Provide measurements before selecting edges.", [nameof(ExposedEdgeMask)]);
-        // Vertex order matches the frontend polygon. Concave inside vertices are ineligible.
-        if (Shape != "Custom")
-        {
-            int outsideCornerMask = Shape == "U" ? 207 : Shape == "L" ? 55 : 15;
-            if ((RoundedCornerMask & ~outsideCornerMask) != 0)
-                yield return new ValidationResult("Only outside corners belonging to this shape can be upgraded.", [nameof(RoundedCornerMask)]);
-        }
-        else if (RoundedCornerMask >= (1 << Math.Min(edgeCount, 30)))
+        if (RoundedCornerMask >= (1 << Math.Min(edgeCount, 30)))
         {
             yield return new ValidationResult("Selected corners do not belong to this shape.", [nameof(RoundedCornerMask)]);
         }

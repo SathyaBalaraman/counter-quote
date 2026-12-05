@@ -74,7 +74,7 @@ export function outsideCorners(points: [number, number][]) {
     const next = points[(index+1)%points.length];
     const turn = (point[0]-previous[0])*(next[1]-point[1]) - (point[1]-previous[1])*(next[0]-point[0]);
     return { point, index, outside: turn > 0 };
-  }).filter(corner => corner.outside);
+  });
 }
 export function cornerQuote(points: [number, number][], mask: number) {
   const count = outsideCorners(points).filter(corner => mask & (1 << corner.index)).length;

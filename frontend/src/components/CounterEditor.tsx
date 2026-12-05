@@ -313,7 +313,7 @@ export function CounterEditor({ job, onSave, onSaved, isPending, error }: Props)
           <details className="option-section">
             <summary><Icon name="corner" /><span>Corners</span><small>{cornerEstimate?.count ?? 0} rounded</small></summary>
             <fieldset><legend className="sr-only">Rounded outside corners</legend>
-              <p className="field-help">₹{cornerRate} per outside corner.</p>
+              <p className="field-help">₹{cornerRate} per rounded corner.</p>
               {roundedCornerMask !== 0 && (
                 <label>
                   Corner radius (in)
