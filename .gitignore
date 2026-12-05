@@ -1,0 +1,13 @@
+bin/
+obj/
+node_modules/
+dist/
+TestResults/
+test-results/
+data/*
+!data/.gitkeep
+.env
+.vs/
+.idea/
+*.user
+*.zip

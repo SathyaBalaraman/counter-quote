@@ -1,0 +1,71 @@
+using CounterQuote.Api.Data;
+using CounterQuote.Api.Models;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CounterQuote.Api.Controllers;
+
+[ApiController]
+[Route("api/jobs")]
+public class JobsController(AppDbContext db) : ControllerBase
+{
+    [HttpGet]
+    public async Task<List<Job>> GetAll() => await db.Jobs.AsNoTracking().OrderByDescending(j => j.Id).ToListAsync();
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<Job>> Get(int id)
+    {
+        Job? job = await db.Jobs.FindAsync(id);
+        return job is null ? NotFound() : job;
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<Job>> Create(Job job)
+    {
+        if (!await db.Materials.AnyAsync(m => m.Name == job.Material))
+            return InvalidMaterial();
+        if (job.EstimatedPrice.HasValue && (!job.LengthInches.HasValue || !job.DepthInches.HasValue))
+            return BadRequest("A quotation amount requires countertop dimensions.");
+        job.Id = 0;
+        job.CreatedDate = DateTime.UtcNow;
+        job.UpdatedDate = job.CreatedDate;
+        db.Jobs.Add(job);
+        await db.SaveChangesAsync();
+        return CreatedAtAction(nameof(Get), new { id = job.Id }, job);
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<Job>> Update(int id, Job changes)
+    {
+        Job? job = await db.Jobs.FindAsync(id);
+        if (job is null)
+            return NotFound();
+
+        if (!await db.Materials.AnyAsync(m => m.Name == changes.Material))
+            return InvalidMaterial();
+        if (changes.EstimatedPrice.HasValue && (!changes.LengthInches.HasValue || !changes.DepthInches.HasValue))
+            return BadRequest("A quotation amount requires countertop dimensions.");
+
+        changes.Id = id;
+        changes.CreatedDate = job.CreatedDate;
+        changes.UpdatedDate = DateTime.UtcNow;
+        db.Entry(job).CurrentValues.SetValues(changes);
+        await db.SaveChangesAsync();
+        return job;
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        Job? job = await db.Jobs.FindAsync(id);
+        if (job is null)
+            return NotFound();
+
+        db.Jobs.Remove(job);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    private BadRequestObjectResult InvalidMaterial() => BadRequest(new ValidationProblemDetails(
+        new Dictionary<string, string[]> { [nameof(Job.Material)] = ["Choose a material from the catalogue."] }));
+}

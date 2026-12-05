@@ -1,0 +1,37 @@
+services:
+  api-test:
+    image: counter-quote-api
+    build: ./backend
+    environment:
+      DataFolder: /tmp/counterquote-test-data
+    volumes:
+      - ./backend:/src
+
+  web-test:
+    image: counter-quote-web
+    build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://api-test:5080
+      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: web-test
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/index.html:/app/index.html:ro
+      - ./frontend/vite.config.ts:/app/vite.config.ts:ro
+    depends_on:
+      - api-test
+
+  browser:
+    image: mcr.microsoft.com/playwright:v1.64.1-noble
+    init: true
+    shm_size: 1gb
+    environment:
+      BASE_URL: http://web-test:5173
+      API_URL: http://api-test:5080
+      NODE_PATH: /tmp/browser-tests/node_modules
+    volumes:
+      - ./frontend/tests:/tests:ro
+      - ./test-results:/results
+    command: >-
+      sh -c "npm install --prefix /tmp/browser-tests --no-audit --no-fund @playwright/test@1.64.1 @axe-core/playwright@4.11.0 && node /tests/e2e.cjs"
+    depends_on:
+      - web-test
